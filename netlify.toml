@@ -1,0 +1,4 @@
+# Demo site: https://react-chaos.netlify.app/
+[build]
+  command = "npm run demo:build"
+  publish = "demo/dist"
