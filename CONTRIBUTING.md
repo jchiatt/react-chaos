@@ -1,32 +1,34 @@
-## Contributing in react-chaos
+# Contributing to react-chaos
 
-We ❤️ contributions! The rules for contributing to this project are few:
+We ❤️ contributions! The rules are few:
 
-1. Don't be a jerk
-1. Search issues before opening a new one
-1. Adhere to the code style the project has chosen
+1. Don't be a jerk.
+1. Search the issues before opening a new one. Ideas for where the library goes next are collected in [#67](https://github.com/jchiatt/react-chaos/issues/67).
+1. Keep the library small. A change that adds a concept should say what it is for.
 
-## Before Committing
+## Setup
 
-1. Use at least Node.js v8 or higher. [NVM](https://github.com/creationix/nvm) can be handy for switching between Node versions.
-1. Test your changes via `npm run test`. Only Pull Requests with passing tests will be accepted.
+You need Node.js 20 or newer. Then, in the repository root:
 
-## Prerequisites
+```sh
+npm install
+```
 
-[Node.js](http://nodejs.org/) >= 8 must be installed.
+## Commands
 
-## Installation
+| Command              | What it does                                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm test`           | Runs the tests once with Vitest (`npm run test:watch` to keep watching).                                                                                           |
+| `npm run typecheck`  | Type-checks the library, tests and demo with TypeScript.                                                                                                           |
+| `npm run build`      | Builds ESM, CommonJS and type declarations into `dist/` with tsup.                                                                                                 |
+| `npm run check:pack` | Checks the package that would be published, with publint and are-the-types-wrong.                                                                                  |
+| `npm run smoke:pack` | Packs the library, installs the tarball in a temporary project and renders with it from CommonJS and ESM. Run `npm run build` first; pass `-- 18` to try React 18. |
+| `npm run demo`       | Starts the demo app in `demo/` with Vite.                                                                                                                          |
+| `npm run demo:build` | Builds the demo into `demo/dist` (this is what Netlify deploys).                                                                                                   |
+| `npm run format`     | Formats everything with Prettier.                                                                                                                                  |
 
-- Running `npm install` in the component's root directory will install everything you need for development.
+CI runs all of these except `demo` and `format`, on Node 20, 22 and 24, and runs the tests again against React 18. Pull requests need a green CI run.
 
-## Demo Development Server
+## Commit messages
 
-- `npm start` inside the `demo` directory will run a development server with the projects's demo app at [http://localhost:3000](http://localhost:3000) with hot module reloading.
-
-## Running Tests
-
-- `npm test` will run the tests once.
-
-## Building
-
-- `npm run build` will build the component for publishing to npm and also bundle the demo app.
+Use [Conventional Commits](https://www.conventionalcommits.org/), for example `fix: keep the seed when a provider re-renders`.
