@@ -307,13 +307,48 @@ describe('withChaos', () => {
     expect(withChaos(Card, { enabled: false })).toBe(Card);
   });
 
-  test('warns in development when the component has no name and no id', () => {
+  test('is silent while chaos is off, and hints once at an id when it is on', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    withChaos(Card);
+    const Anonymous = withChaos(() => <p>anonymous</p>);
+    render(<Anonymous />);
     expect(warn).not.toHaveBeenCalled();
-    withChaos(() => null);
+    render(
+      <StrictMode>
+        <ChaosProvider enabled probability={0}>
+          <Anonymous />
+          <Anonymous />
+        </ChaosProvider>
+      </StrictMode>,
+    );
     expect(warn).toHaveBeenCalledTimes(1);
-    withChaos(() => null, { id: 'named' });
+    expect(String(warn.mock.calls[0]?.[0])).toContain('`id`');
+    const Named = withChaos(() => null, { id: 'named' });
+    render(
+      <ChaosProvider enabled probability={0}>
+        <Named />
+        <Card title="c" />
+      </ChaosProvider>,
+    );
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  // Raw ESM in a browser has no `process`; chaos must not touch it.
+  test('wraps and renders when there is no process global', () => {
+    const saved = globalThis.process;
+    // @ts-expect-error simulate a browser without a process shim
+    delete globalThis.process;
+    try {
+      const Anonymous = withChaos(() => <p>no process</p>);
+      expect(globalThis.process).toBeUndefined();
+      render(<Anonymous />);
+      render(
+        <ChaosProvider enabled probability={0}>
+          <Anonymous />
+        </ChaosProvider>,
+      );
+    } finally {
+      globalThis.process = saved;
+    }
+    expect(screen.getAllByText('no process')).toHaveLength(2);
   });
 });

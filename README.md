@@ -69,7 +69,7 @@ function Cart() {
 
 Without `probability` or `level`, a component uses the provider's `probability`, or 0.5.
 
-Give every component an explicit `id` if chaos will run in a production build. Minifiers rename components, so a name like `Profile` becomes something like `fe`, which can change between builds and can clash with other components. `withChaos` warns in development when a component has neither a name nor an `id`.
+Give every component an explicit `id` if chaos will run in a production build. Minifiers rename components, so a name like `Profile` becomes something like `fe`, which can change between builds and can clash with other components. A component with neither a name nor an `id` gets the id `anonymous`, shared with every other such component; once chaos is on, `withChaos` warns about it in development builds that define `process.env.NODE_ENV`.
 
 ### The thrown error
 
@@ -79,7 +79,9 @@ React Chaos throws a `ChaosError`, a subclass of `Error` that carries `seed`, `i
 import { ChaosError } from 'react-chaos';
 
 if (error instanceof ChaosError) {
-  console.info(`chaos in ${error.id}, replay with ?chaos=${error.seed}`);
+  console.info(
+    `chaos in ${error.id}, replay with ?chaos=${encodeURIComponent(error.seed)}`,
+  );
 }
 ```
 
@@ -153,7 +155,10 @@ import { Chaos, ChaosProvider } from 'react-chaos';
       <Recommendations />
     </Chaos>
   </ErrorBoundary>
-  <ErrorBoundary fallback={<p>Checkout failed. Your card was not charged.</p>}>
+  <ErrorBoundary
+    fallback={<p>Checkout failed. Your card was not charged.</p>}
+    resetKeys={[seed]}
+  >
     <Chaos id="checkout">
       <CardInput />
       <PayButton />

@@ -115,14 +115,26 @@ export function withChaos<P extends object>(
   if (options.enabled === false) return Component;
 
   const name = Component.displayName || Component.name;
-  if (!options.id && !name && process.env.NODE_ENV !== 'production') {
-    console.warn(
-      'react-chaos: withChaos() got a component with no name; pass an `id` option so its chaos decision is stable.',
-    );
-  }
-  const chaosOptions = { ...options, id: options.id || name || 'anonymous' };
+  const id = options.id || name;
+  const chaosOptions = { ...options, id: id || 'anonymous' };
+  let hinted = false;
 
   function WithChaos(props: P) {
+    const settings = useContext(ChaosContext);
+    // Only once chaos is on, and only where `process` exists: chaos that is
+    // off stays silent and touches no globals.
+    if (
+      !id &&
+      !hinted &&
+      (options.enabled ?? settings.enabled) &&
+      typeof process !== 'undefined' &&
+      process.env.NODE_ENV !== 'production'
+    ) {
+      hinted = true;
+      console.warn(
+        'react-chaos: withChaos() wrapped a component with no name; pass an `id` option so its chaos decision is stable.',
+      );
+    }
     useChaos(chaosOptions);
     return createElement(Component, props);
   }
