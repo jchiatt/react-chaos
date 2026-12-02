@@ -61,3 +61,36 @@ jobs:
       - name: Blast-radius sweep (Vitest)
         run: npm test
       - run: npm run build
+
+  gallery-browser:
+    name: Gallery detectors (Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Detectors and runGallery in a real browser (Vitest browser mode)
+        run: npm run test:browser
+
+  example-design-system:
+    name: Example (design system)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/design-system
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: examples/design-system/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Disaster Gallery (Vitest browser mode, Chromium)
+        run: npm test
+      - run: npm run build
