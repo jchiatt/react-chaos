@@ -31,6 +31,7 @@ const chaos = require('react-chaos');
 const Hello = () => React.createElement('p', null, 'hello');
 const Wrapped = chaos.withChaos(Hello);
 console.log('cjs exports:', Object.keys(chaos).sort().join(', '));
+console.log('cjs gallery exports:', Object.keys(require('react-chaos/gallery')).sort().join(', '));
 console.log('cjs render:', renderToString(React.createElement(Wrapped)));
 try {
   renderToString(
@@ -51,6 +52,11 @@ const Hello = () => createElement('p', null, 'hello');
 const Wrapped = withChaos(Hello);
 console.log('esm render:', renderToString(createElement(Wrapped)), Wrapped.displayName);
 console.log('esm shouldFail:', shouldFail({ seed: 's', id: 'x', probability: 0.5 }));
+const gallery = await import('react-chaos/gallery');
+const cjsGallery = (await import('node:module')).createRequire(import.meta.url)('react-chaos/gallery');
+if (gallery.runGallery !== cjsGallery.runGallery) throw new Error('ESM and CJS gallery differ');
+const [button] = [gallery.defineCases(Hello, { base: { label: 'Save' }, text: ['label'] })];
+console.log('esm gallery:', button.id, gallery.pseudoLocalize('Save'), gallery.CONDITIONS.length, 'conditions');
 JS
 
 # An ESM app whose provider wraps a component from a CommonJS library: both
@@ -220,9 +226,20 @@ export const report: Promise<BlastRadiusReport> = runBlastRadius(app, {
 });
 export const text: Promise<string> = report.then(formatBlastRadius);
 TS
+cat > gallery.mts <<'TS'
+import { createElement } from 'react';
+import { defineCases, formatGallery, fromStories, runGallery, type GalleryReport } from 'react-chaos/gallery';
+const Label = (props: { label: string; src?: string }) => createElement('p', null, props.label);
+const cases = [
+  defineCases(Label, { base: { label: 'Save' }, text: ['label'], images: ['src'], width: undefined }),
+  ...fromStories({ Primary: Object.assign(Label, { args: { label: 'Hi' } }) }),
+];
+export const report: Promise<GalleryReport> = runGallery(cases, { seed: 's', axe: undefined, onCell: (cell) => console.log(cell.status, cell.replay) });
+export const printed: Promise<string> = report.then(formatGallery);
+TS
 cat > tsconfig.json <<'JSON'
 {
-  "files": ["types.tsx", "types.mts"],
+  "files": ["types.tsx", "types.mts", "gallery.mts"],
   "compilerOptions": {
     "module": "nodenext",
     "jsx": "react-jsx",

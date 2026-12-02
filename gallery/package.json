@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "main": "../dist/gallery.cjs",
+  "types": "../dist/gallery.d.cts"
+}
