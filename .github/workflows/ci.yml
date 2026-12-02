@@ -74,7 +74,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Detectors and runGallery in a real browser (Vitest browser mode)
-        run: npm run test:browser
+        run: npm run test:browser -- --project gallery
 
   example-design-system:
     name: Example (design system)
@@ -92,5 +92,52 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Disaster Gallery (Vitest browser mode, Chromium)
+        run: npm test
+      - run: npm run build
+
+  forms-browsers:
+    name: Form fuzz (Chromium, Firefox)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium and Firefox
+        run: npx playwright install --with-deps chromium firefox
+      - name: react-chaos/forms in real browsers (Vitest Browser Mode)
+        run: npm run test:browser -- --project forms
+
+  example-signup:
+    name: Example (signup)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/signup
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: examples/signup/package-lock.json
+      - run: npm ci
+      - id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium and Firefox
+        run: npx playwright install --with-deps chromium firefox
+      - name: Form fuzz, fixed and planted (Vitest Browser Mode)
         run: npm test
       - run: npm run build
