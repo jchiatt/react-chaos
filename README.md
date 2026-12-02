@@ -472,6 +472,174 @@ A slot whose value never reached the screen (not as rendered text, nor as `title
 - React warns once per component per page (a missing `key`, for one), so a second run in the same page can miss a `console-error` the first found. For an authoritative run use a fresh page: Vitest runs each test file in its own.
 - The live gallery measures each cell in place, so the page around it must not clip or cover it while it runs.
 
+## Fuzzing forms
+
+> New, not published yet: `react-chaos/forms` is not in 2.0.0 on npm.
+
+A form makes three promises about every value: the schema accepts it or refuses it, the form shows the same answer, and what it submits is what the schema parsed. They break in quiet ways. A browser rewrites input before your schema sees it, and the defaults of schemas and inputs disagree with each other. Stock Zod 4.6.7 in real Chromium and Firefox, with no app code at all:
+
+| A person enters                     | The browser holds                        | `z.*` on what it holds                              | What ships                           |
+| ----------------------------------- | ---------------------------------------- | --------------------------------------------------- | ------------------------------------ |
+| `1,5` in `<input type="number">`    | Chromium `"15"`, Firefox `""`            | `z.coerce.number()`: 15, or 0                       | A tip of 1.5 is sent as 15, or as 0  |
+| nothing in `<input type="number">`  | `""`                                     | `z.coerce.number()`: 0                              | A required amount silently becomes 0 |
+| `Ann👨‍👩‍👧‍👦` pasted into `maxlength="6"` | `"Ann👨‍"`, the family emoji cut in half | `z.string().max(40)`: ok                            | A broken character is saved          |
+| a zero-width space                  | `"​"`                                    | `z.string().trim().min(1)`: ok, `.trim()` leaves it | A "required" name that is blank      |
+| `javascript:alert(1)`               | unchanged                                | `z.url()`: ok                                       | A profile link that runs script      |
+
+`fuzzForm` finds these without being told where to look. In a real browser it types a seeded corpus of hostile input (about 85 entries: blanks, emoji, bidi controls, homoglyphs, length boundaries read from the schema, number and date formats, URL schemes, email shapes) into the real inputs, one field at a time, and compares the three verdicts. It reads any [Standard Schema](https://standardschema.dev): Zod, Valibot or ArkType. It adds no dependencies to your app; only tests import it.
+
+It runs in [Vitest Browser Mode](https://vitest.dev/guide/browser/) with the Playwright provider. Register its browser commands in your Vitest config:
+
+```ts
+// vitest.config.ts
+import { playwright } from '@vitest/browser-playwright';
+import { formFuzzCommands } from 'react-chaos/forms';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    browser: {
+      enabled: true,
+      provider: playwright(),
+      instances: [{ browser: 'chromium' }, { browser: 'firefox' }],
+      commands: formFuzzCommands,
+    },
+  },
+});
+```
+
+Then fuzz the form against its schema:
+
+```tsx
+// signup.fuzz.test.tsx
+import { commands } from 'vitest/browser';
+import { render } from 'vitest-browser-react';
+import { formatFormFuzz, fuzzForm, vitestDriver } from 'react-chaos/forms';
+
+test('the signup form agrees with its schema', async () => {
+  const sent: unknown[] = [];
+  let key = 0;
+  const screen = await render(
+    <SignupForm key={key} onSubmit={(v) => sent.push(v)} />,
+  );
+  const report = await fuzzForm({
+    seed: 'signup',
+    schema: signupSchema, // any Standard Schema object schema
+    driver: vitestDriver(commands),
+    form: () => screen.container.querySelector('form'),
+    valid: { name: 'Ann Lee', email: 'ann@example.com', website: '', tip: '2' },
+    sent: () => sent.at(-1), // what the form really submitted
+    reset: () =>
+      screen.rerender(
+        <SignupForm key={++key} onSubmit={(v) => sent.push(v)} />,
+      ),
+  });
+  expect(report.ok, formatFormFuzz(report)).toBe(true);
+});
+```
+
+On the [signup example](./examples/signup) with its four planted bugs, in Chromium 159 (abridged):
+
+```text
+fuzzForm kiln-club · chromium 159 · playwright driver · 83 cases · 54 passed · 29 findings from 7 causes · NOT OK
+
+✗ tip: the number input rewrites what it cannot read (silent-rewrite, 6 cases)
+    tip/locale-comma  type "1,5" → "15"  schema ✓ 15  form sent 15
+      the number input turned "1,5" into "15": as typed it is refused by the schema, as held it parses as 15, and the form said nothing
+    also: tip/hex, tip/nan, tip/overflow, tip/arabic-digits, tip/infinity
+
+✗ tip: the schema accepts a blank input as a number (suspect-accept, 2 cases)
+    tip/empty-number  type ""  schema ✓ 0  form sent 0
+      the schema accepts a blank input as a number: "" parses as 0
+    also: tip/blank-number
+
+✗ name: maxlength=20 splits characters (silent-rewrite, 1 case)
+    name/maxlength-zwj  paste "Annabelle Okonkwo👨‍👩‍👧‍👦" → "Annabelle Okonkwo👨‍"  schema ✓ "Annabelle Okonkwo👨‍"  form sent "Annabelle Okonkwo👨‍"
+      maxlength=20 cut "Annabelle Okonkwo👨‍👩‍👧‍👦" to "Annabelle Okonkwo👨‍", splitting a character in half, and the schema accepts the broken text
+
+✗ website: the schema accepts a URL that runs script (suspect-accept, 3 cases)
+    website/scheme-javascript-case  type "JaVaScRiPt:alert(document.domain)"  schema ✓ "JaVaScRiPt:alert(document.domain)"  form sent "JaVaScRiPt:alert(document.domain)"
+      the schema accepts a URL that runs script: "JaVaScRiPt:alert(document.domain)" parses as "JaVaScRiPt:alert(document.domain)"
+      shrunk to "JaVaScRiPt:"
+    also: website/scheme-javascript, website/scheme-data
+
+✗ email: the form submits values the schema refuses (ui-accepts-invalid, 6 cases)
+    email/no-tld  type "ann@localhost"  schema ✗  form sent "ann@localhost"
+      the schema refuses "ann@localhost" ("Enter an email address like ann@example.com."), but the form submitted it
+      shrunk to "n@o"
+    also: email/ip-domain, email/two-at, email/trailing-dot, email/double-dot, email/homoglyph
+…
+replay: fuzzForm({ ..., only: ["name/markup","email/quoted-local","name/maxlength-zwj","website/scheme-javascript-case","email/no-tld","tip/locale-comma","tip/empty-number"] })
+```
+
+In Firefox the same `1,5` leaves the field empty and the tip is sent as 0: the same cause, a different wrong number. With the four bugs fixed, all 77 cases pass in both browsers. The fuzzer also found a bug in the first version of that fix: `.trim().min(1)` accepted a zero-width space as a name.
+
+### How a case runs
+
+1. **Baseline.** Fill every field with `valid`, leave the last field and submit. The schema must accept it, no field may be marked invalid, and the form must submit; otherwise the report lists the problem and runs no cases.
+2. **One field changes.** Reset the form, fill the baseline, then enter one hostile input into one field: typed key by key, pasted at once (line breaks, invisible characters, very long text), or filled whole (date inputs). Leave the field with Tab and read what it holds.
+3. **Three verdicts.** The schema's, on the text as entered and on the value the field holds. The form's: `aria-invalid`, the browser's own validation, error text that appeared and whether it is linked to the field (`aria-describedby`, `aria-errormessage`) or in a live region, and whether the submit went through. The payload's: the field's value in what `sent()` returns.
+
+Every case changes one field from a valid baseline, so a finding has its context already minimal.
+
+### What it reports
+
+| Kind                 | Means                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `silent-rewrite`     | The browser changed the input on its way in, the change matters to the schema, and the form said nothing.                                                                            |
+| `ui-accepts-invalid` | The schema refuses the value, but the form submitted it.                                                                                                                             |
+| `ui-rejects-valid`   | The schema accepts the value, but the form refused it.                                                                                                                               |
+| `unannounced-error`  | The form refused, but a screen reader would not hear why: no message, no `aria-invalid`, or an unlinked message.                                                                     |
+| `payload-mismatch`   | The form submitted something other than what the schema parsed, such as untrimmed text the schema trims.                                                                             |
+| `crash`              | The form threw, or an error boundary replaced it.                                                                                                                                    |
+| `suspect-accept`     | The schema accepted an input that is almost always a bug: blank text where empty is refused, `""` as 0, a `javascript:` or `data:` URL, hex, `Infinity`, a date that does not exist. |
+
+Rewrites every browser makes on purpose and that keep the meaning are not findings: a single-line input dropping a line break, an email input trimming spaces, Chromium writing a Unicode domain as punycode, Firefox reading Arabic-Indic digits.
+
+Each finding names its **cause**, the bug behind it, such as `tip: the number input rewrites what it cannot read`. One cause usually shows in several cases, and the report groups them, so one too-short `maxlength` is one line to fix, not twelve. `report.causes` is what to fix; `report.findings` has every case.
+
+`report.ok` is true only when there are no problems, no findings, no skipped cases and no unreached fields. A schema field with no input form fuzz can drive (a `<select>`, a checkbox, a field that is not on the page) is `unreached`, which proves nothing, so it fails the report until you `ignore` it.
+
+### Seeds, replay and shrinking
+
+Each case has a stable id, `field/tag`. The seed orders the cases with the same hash react-chaos uses for chaos, so the same seed runs the same cases in the same order, and `budget` takes the first N of them. `only: ['tip/locale-comma']` replays one case; `report.replay` lists one case per cause.
+
+The first long input behind each cause is shrunk by deleting characters, halves first, while the same cause still shows: `JaVaScRiPt:alert(document.domain)` shrinks to `JaVaScRiPt:`. Maxlength cuts and unannounced errors are not shrunk, since any input long or wrong enough shows them.
+
+| Option   | Meaning                                                                                        |
+| -------- | ---------------------------------------------------------------------------------------------- |
+| `seed`   | Required. Any string.                                                                          |
+| `schema` | Required. A Standard Schema object schema: the contract the form should agree with.            |
+| `driver` | Required. `vitestDriver(commands)` in Vitest Browser Mode, or `pageDriver()` in your app.      |
+| `form`   | Required. The `<form>`, or a function returning it when `reset` replaces it.                   |
+| `valid`  | Required. A valid value for every field, as a person types it.                                 |
+| `sent`   | Required. Returns the last submitted payload; a new submit must return a new object.           |
+| `reset`  | Puts the form back to its first render before each case, such as a rerender with a new `key`.  |
+| `budget` | Run at most this many cases, chosen by the seed.                                               |
+| `only`   | Run only these case ids.                                                                       |
+| `ignore` | Fields to leave alone.                                                                         |
+| `fields` | CSS selectors for fields whose input has no matching `name`.                                   |
+| `allow`  | Waive suspect accepts per field, by tag, suspect or case id: `{ website: ['scheme-data'] }`.   |
+| `input`  | Turns the form's text values into what the schema receives, when the form converts them first. |
+| `submit` | A selector for the submit button. Default: the form's first one.                               |
+| `settle` | Your own wait after each action. Default: two animation frames.                                |
+| `shrink` | `false`, or the most reruns per cause. Default 32.                                             |
+| `onCase` | Called with each case as it finishes.                                                          |
+
+### Drivers, and why not `userEvent`
+
+The point is to see what a real browser does to real input, so the driver matters. Vitest's own `userEvent.type` was the first choice, and it does not tell the truth: in Chromium it types an emoji as two broken halves (`"😀"` arrives as `"��"`), and it reads `{` and `[` as key names (`{x}[y]` arrives as `xUnknown`). `formFuzzCommands` drive Playwright's own keyboard instead: `keyboard.type` for typing, with key events, and `keyboard.insertText` for pasting. Those reproduce the probes the corpus was built from, value for value.
+
+`pageDriver()` runs inside the page, for demos and replay in your app. It enters text through the browser's own editing (`execCommand('insertText')`), so `maxlength` and number and email sanitising apply as they do for a person; on a buggy form, its report matches the Playwright driver's case for case in Chromium and Firefox (a test checks this). It sends no key events, so fields that filter keys in `keydown` behave differently. Use `vitestDriver` in CI.
+
+### Limits
+
+- Flat object schemas, fields matched by input `name`. Text, search, email, URL, tel, password, number and date inputs, and textareas. Nested and array fields, selects, checkboxes, multi-step forms and server-side validation are not covered yet.
+- It refuses to run in jsdom or happy-dom: they do not sanitise input the way browsers do, so the report would describe a browser nobody uses.
+- Without Standard JSON Schema (Zod 3, plain Valibot), fields come from `valid` and their inputs' types, and the corpus has no schema limits to aim at; the report says so in `notes`.
+- Browsers differ, and so do their versions: the report names the browser. Run it in more than one.
+- A case takes about a quarter of a second. The signup example's 83 cases run in about 20 seconds per browser, plus shrinking.
+
 ## Migrating from 0.1 or 1.0
 
 2.0 changes the API. The 2019 releases (1.0.2–1.0.6, then 0.1.0) share the old API; the 0.1 package on npm could not be installed at all ([#10](https://github.com/jchiatt/react-chaos/issues/10)), so few apps should need to migrate.
