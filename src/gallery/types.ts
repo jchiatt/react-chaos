@@ -36,15 +36,16 @@ export type ConditionId =
 /**
  * What broke.
  * - `clipped`: an element with `overflow: hidden` or `clip` cuts off text.
- * - `truncated`: an ellipsis (or JavaScript) cut the text, and neither a
- *   `title` nor an `aria-label` holds the full text.
+ * - `truncated`: an ellipsis (or JavaScript) cut the text, and no `title`,
+ *   `aria-label` or referenced description holds the full text.
  * - `overflow`: text spills out of the box (background or border) it sits in.
  * - `escapes-container`: content pokes out of the container's sides.
  * - `overlap`: two pieces of text are drawn over each other.
  * - `broken-image`: an image failed to load and is still shown, with no
  *   fallback in its place.
  * - `crash`: rendering threw; the gallery's boundary caught it.
- * - `console-error`: something called `console.error` while the cell rendered.
+ * - `console-error`: something called `console.error` while the cell mounted
+ *   (its first, synchronous render and effects).
  * - `axe`: an axe-core violation inside the cell (pass `axe` to turn on).
  */
 export type FindingKind =
@@ -90,7 +91,8 @@ export interface GalleryFinding {
  * - `clean`: rendered, every slot was reached, and nothing broke.
  * - `broken`: at least one finding.
  * - `unreached`: nothing broke, but the hostile values never reached the
- *   screen (see `unreached`), so the cell proves nothing. Never a pass.
+ *   screen, or the cell did not settle in time (see `unreached`), so the
+ *   cell proves nothing. Never a pass.
  * - `n/a`: the condition changes nothing for this case (a text condition
  *   with no text slots), so the cell was not rendered.
  */
@@ -136,7 +138,7 @@ export interface GalleryReport {
   };
 }
 
-/** One component under test, made by `defineCases` or `fromStories`. */
+/** One component under test, made by `defineCase` or `fromStories`. */
 export interface GalleryCase {
   /** Unique in the gallery; used in replay links. */
   id: string;

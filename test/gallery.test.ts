@@ -5,20 +5,20 @@ import { describe, expect, test } from 'vitest';
 import { createElement } from 'react';
 import {
   CONDITIONS,
-  defineCases,
+  defineCase,
   formatGallery,
   fromStories,
-  inferSlots,
-  pseudoLocalize,
   readGalleryReplayFromLocation,
   replayQuery,
   type GalleryReport,
 } from '../src/gallery';
 import { planCell } from '../src/gallery/conditions';
+import { inferSlots } from '../src/gallery/cases';
 import {
   BROKEN_IMAGE,
   LONG,
   longText,
+  pseudoLocalize,
   rtlText,
   UNBREAKABLE,
 } from '../src/gallery/corpus';
@@ -38,18 +38,18 @@ const rows = [
   { id: 1, name: 'Ann Lee', email: 'ann@kiln.example' },
   { id: 2, name: 'Tomás Ruiz', email: 'tomas@kiln.example' },
 ];
-const table = defineCases(Table, {
+const table = defineCase(Table, {
   base: { caption: 'Members', rows },
   text: ['caption'],
   data: ['rows'],
   width: 480,
 });
-const button = defineCases(Button, {
+const button = defineCase(Button, {
   base: { children: 'Save draft', variant: 'primary' },
   text: ['children'],
   width: 240,
 });
-const avatar = defineCases(Avatar, {
+const avatar = defineCase(Avatar, {
   base: { src: '/ann.png', name: 'Ann Lee' },
   text: ['name'],
   images: ['src'],
@@ -117,7 +117,7 @@ describe('the condition plan', () => {
     expect(planCell(button, 'narrow', 's').width).toBe(120);
     expect(
       planCell(
-        defineCases(Button, { base: { children: 'x' }, width: 1000 }),
+        defineCase(Button, { base: { children: 'x' }, width: 1000 }),
         'narrow',
         's',
       ).width,
@@ -179,7 +179,7 @@ describe('the condition plan', () => {
     expect(applies(table)).not.toContain('img-404');
     expect(applies(avatar)).toContain('img-404');
     expect(applies(avatar)).not.toContain('huge-data');
-    const skipping = defineCases(Button, {
+    const skipping = defineCase(Button, {
       base: { children: 'x' },
       text: ['children'],
       skip: ['emoji', 'base'],
@@ -201,17 +201,17 @@ describe('the condition plan', () => {
 });
 
 describe('cases', () => {
-  test('defineCases names a case after its component', () => {
+  test('defineCase names a case after its component', () => {
     function UserCard() {
       return null;
     }
-    expect(defineCases(UserCard, { base: {} })).toMatchObject({
+    expect(defineCase(UserCard, { base: {} })).toMatchObject({
       id: 'user-card',
       name: 'UserCard',
       width: 320,
     });
     expect(
-      defineCases(UserCard, { base: {}, id: 'card', name: 'Card' }),
+      defineCase(UserCard, { base: {}, id: 'card', name: 'Card' }),
     ).toMatchObject({ id: 'card', name: 'Card' });
   });
 

@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { describe, expect, test } from 'vitest';
 import {
-  defineCases,
+  defineCase,
   formatGallery,
   fromStories,
   runGallery,
@@ -75,7 +75,7 @@ function kinds(report: GalleryReport) {
 describe('runGallery', () => {
   test('a sturdy component is clean under every condition that applies', async () => {
     const report = await runGallery([
-      defineCases(Sturdy, {
+      defineCase(Sturdy, {
         base: {
           label: 'Members',
           rows: [
@@ -96,7 +96,7 @@ describe('runGallery', () => {
   test('a clipping button is caught under the conditions that grow its label, with replay links', async () => {
     const report = await runGallery(
       [
-        defineCases(TightButton, {
+        defineCase(TightButton, {
           base: { children: 'Save draft' },
           text: ['children'],
           width: 200,
@@ -133,7 +133,7 @@ describe('runGallery', () => {
 
   test('the same seed gives the same report; another seed rolls other strings', async () => {
     const make = () => [
-      defineCases(TightButton, {
+      defineCase(TightButton, {
         base: { children: 'Save' },
         text: ['children'],
         width: 200,
@@ -170,7 +170,7 @@ describe('runGallery', () => {
       return <nav style={font}>{current.label}</nav>;
     }
     const report = await runGallery([
-      defineCases(Crumbs, {
+      defineCase(Crumbs, {
         base: { items: [{ label: 'Home' }, { label: 'Mugs' }] },
         data: ['items'],
       }),
@@ -197,7 +197,7 @@ describe('runGallery', () => {
     }
     const report = await runGallery(
       [
-        defineCases(List, {
+        defineCase(List, {
           base: { rows: [{ name: 'Ann' }, { name: 'Bo' }] },
           data: ['rows'],
         }),
@@ -216,7 +216,7 @@ describe('runGallery', () => {
       return <p style={font}>Always the same</p>;
     }
     const report = await runGallery(
-      [defineCases(Deaf, { base: { label: 'Hello' }, text: ['label'] })],
+      [defineCase(Deaf, { base: { label: 'Hello' }, text: ['label'] })],
       { conditions: ['long-text'] },
     );
     expect(report.ok).toBe(false);
@@ -239,8 +239,8 @@ describe('runGallery', () => {
     }
     const report = await runGallery(
       [
-        defineCases(Rem, { base: { label: 'Hello' }, text: ['label'] }),
-        defineCases(Em, { base: { label: 'Hello' }, text: ['label'] }),
+        defineCase(Rem, { base: { label: 'Hello' }, text: ['label'] }),
+        defineCase(Em, { base: { label: 'Hello' }, text: ['label'] }),
       ],
       { conditions: ['font-200'] },
     );
@@ -249,7 +249,7 @@ describe('runGallery', () => {
     )!;
     expect(rem.status).toBe('unreached');
     expect(rem.unreached[0]).toMatch(
-      /^text did not grow \(16px → 16px\): it is sized in px or rem/,
+      /^The text did not grow: “Hello” stayed 16px\. font-200 doubles/,
     );
     expect(
       report.cells.find((c) => c.case === 'em' && c.condition === 'font-200')!
@@ -260,7 +260,7 @@ describe('runGallery', () => {
   test('breakage already in base is counted once, and marked in every other cell', async () => {
     const report = await runGallery(
       [
-        defineCases(TightButton, {
+        defineCase(TightButton, {
           id: 'always',
           base: { children: 'Speichern und schließen' },
           text: ['children'],
@@ -290,7 +290,7 @@ describe('runGallery', () => {
       );
     }
     const report = await runGallery(
-      [defineCases(Name, { base: { name: 'Ann Lee' }, text: ['name'] })],
+      [defineCase(Name, { base: { name: 'Ann Lee' }, text: ['name'] })],
       { conditions: ['long-text'] },
     );
     expect(kinds(report)).toEqual(['name/long-text:truncated']);
@@ -311,7 +311,7 @@ describe('runGallery', () => {
     }
     const report = await runGallery(
       [
-        defineCases(Avatar, {
+        defineCase(Avatar, {
           base: { src: SVG, name: 'Ann Lee' },
           text: ['name'],
           images: ['src'],
@@ -349,7 +349,7 @@ describe('runGallery', () => {
     }
     const report = await runGallery(
       [
-        defineCases(Preloading, {
+        defineCase(Preloading, {
           base: { src: SVG, name: 'Ann Lee' },
           text: ['name'],
           images: ['src'],
@@ -379,7 +379,7 @@ describe('runGallery', () => {
     }
     const report = await runGallery(
       [
-        defineCases(Labelled, {
+        defineCase(Labelled, {
           base: { label: 'Speichern und schließen' },
           text: ['label'],
         }),
@@ -398,7 +398,7 @@ describe('runGallery', () => {
       return <button style={font}>{label}</button>;
     }
     const report = await runGallery(
-      [defineCases(IconButton, { base: { label: 'Close' }, text: ['label'] })],
+      [defineCase(IconButton, { base: { label: 'Close' }, text: ['label'] })],
       { conditions: ['empty'], axe },
     );
     expect(report.findings.map((f) => [f.condition, f.kind, f.rule])).toEqual([
@@ -413,7 +413,7 @@ describe('runGallery', () => {
     }
     const seen: string[] = [];
     const report = await runGallery(
-      [defineCases(Themed, { base: { label: 'Hi' }, text: ['label'] })],
+      [defineCase(Themed, { base: { label: 'Hi' }, text: ['label'] })],
       {
         conditions: ['rtl'],
         wrap: (node: ReactNode, cell) => {
@@ -429,12 +429,12 @@ describe('runGallery', () => {
   test('problems with the gallery itself fail it', async () => {
     const report = await runGallery(
       [
-        defineCases(Sturdy, {
+        defineCase(Sturdy, {
           base: { label: 'a', rows: [{ id: 1, name: 'x' }] },
           text: ['label'],
           data: ['rows'],
         }),
-        defineCases(Sturdy, {
+        defineCase(Sturdy, {
           base: { label: 'b', rows: [] },
           text: ['label'],
           data: ['rows'],
@@ -476,7 +476,7 @@ describe('runGallery', () => {
   test('a report is plain data', async () => {
     const report = await runGallery(
       [
-        defineCases(TightButton, {
+        defineCase(TightButton, {
           base: { children: 'Save' },
           text: ['children'],
         }),

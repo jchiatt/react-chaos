@@ -16,10 +16,12 @@ import {
   readGalleryReplayFromLocation,
 } from './location';
 import {
+  baseInfoOf,
   DEFAULT_SEED,
   mountCell,
   resolveConditions,
   sweep,
+  type BaseInfo,
   type MountedCell,
 } from './run';
 import { GALLERY_CSS } from './styles';
@@ -55,7 +57,7 @@ interface Focus {
   finding?: number | undefined;
 }
 
-/** One cell at a time across every gallery on the page: axe and the console spy are global. */
+/** One cell at a time across every gallery on the page: axe cannot run twice at once. */
 let lock: Promise<unknown> = Promise.resolve();
 function exclusive<T>(task: () => Promise<T>): Promise<T> {
   const next = lock.then(task, task);
@@ -104,6 +106,12 @@ export function Gallery({
   });
   const [copied, setCopied] = useState(false);
   const hosts = useRef(new Map<string, HTMLDivElement>());
+  // Each grid run has an identity; the open replay belongs to one run and
+  // compares against that run's measured base cells.
+  const [run, setRun] = useState<{ id: number; bases: Map<string, BaseInfo> }>({
+    id: 0,
+    bases: new Map(),
+  });
   const latest = useRef({ options, onReport });
   latest.current = { options, onReport };
 
@@ -113,6 +121,8 @@ export function Gallery({
     setCells(new Map());
     setReport(undefined);
     setRunError(undefined);
+    const bases = new Map<string, BaseInfo>();
+    setRun((prev) => ({ id: prev.id + 1, bases }));
     const onCell = (cell: GalleryCell) => {
       if (!controller.signal.aborted)
         setCells((prev) =>
@@ -138,6 +148,11 @@ export function Gallery({
           throw controller.signal.reason;
         }
         mounted.push(cell);
+        const measured = baseInfoOf(cell.cell);
+        if (run.plan.condition === 'base' && measured) {
+          bases.set(run.plan.case.id, measured);
+          setRun((prev) => ({ ...prev, bases: new Map(bases) }));
+        }
         return cell.cell;
       }),
     ).then(
@@ -257,7 +272,8 @@ export function Gallery({
 
       {focus && (
         <FocusPanel
-          key={key(focus.case, focus.condition)}
+          key={`${key(focus.case, focus.condition)}\u0000${run.id}`}
+          base={run.bases.get(focus.case)}
           focus={focus}
           seed={seed}
           cases={cases}
@@ -485,6 +501,7 @@ function FindingList({
 
 function FocusPanel({
   focus,
+  base,
   seed,
   cases,
   options,
@@ -492,6 +509,8 @@ function FocusPanel({
   onHighlight,
 }: {
   focus: Focus;
+  /** The grid run's measurements of this case's base cell, once taken. */
+  base: BaseInfo | undefined;
   seed: string;
   cases: readonly GalleryCase[];
   options: Omit<GalleryOptions, 'seed'>;
@@ -511,41 +530,25 @@ function FocusPanel({
     panel.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   }, []);
 
+  // Replays compare against the grid's own base cell, measured in place
+  // with the same inherited styles, so the verdict matches the grid's.
+  const needsBase = focus.condition !== 'base';
+  const ready = !needsBase || base !== undefined;
   useEffect(() => {
-    if (!caseDef || !host.current) return;
+    if (!caseDef || !host.current || !ready) return;
     let cancelled = false;
     let mounted: MountedCell | undefined;
     setCell(undefined);
+    setError(undefined);
     const target = host.current;
     const opts = { ...optionsRef.current, seed };
-    // Re-renders the base cell first (unmounted) when this is not it, for the
-    // base comparison and font-200's check, then mounts this one.
     exclusive(async () => {
       if (cancelled) return;
-      let base;
-      if (focus.condition !== 'base') {
-        const scratch = target.ownerDocument.createElement('div');
-        scratch.style.cssText =
-          'position:absolute;left:0;top:0;visibility:hidden';
-        target.ownerDocument.body.appendChild(scratch);
-        try {
-          await sweep(
-            [caseDef],
-            { ...opts, conditions: ['base'] },
-            async (run) => {
-              const m = await mountCell(run, scratch);
-              m.unmount();
-              base = (m.cell as GalleryCell & { baseInfo?: unknown }).baseInfo;
-              return m.cell;
-            },
-          );
-        } finally {
-          scratch.remove();
-        }
-      }
-      if (cancelled) return;
       const plan = planCell(caseDef, focus.condition, seed);
-      mounted = await mountCell({ plan, seed, options: opts, base }, target);
+      mounted = await mountCell(
+        { plan, seed, options: opts, base: needsBase ? base : undefined },
+        target,
+      );
       if (cancelled) mounted.unmount();
       else setCell(mounted.cell);
     }).catch((e: unknown) => !cancelled && setError(String(e)));
@@ -553,7 +556,7 @@ function FocusPanel({
       cancelled = true;
       mounted?.unmount();
     };
-  }, [caseDef, focus.condition, seed, replays]);
+  }, [caseDef, focus.condition, seed, replays, ready, base, needsBase]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
@@ -624,7 +627,13 @@ function FocusPanel({
           </div>
         </div>
         <div className="rcg-focus-side">
-          {!cell && !error && <div className="rcg-meta">Rendering…</div>}
+          {!cell && !error && (
+            <div className="rcg-meta">
+              {ready
+                ? 'Rendering…'
+                : 'Waiting for the grid to check the base cell…'}
+            </div>
+          )}
           {cell && (
             <>
               <div

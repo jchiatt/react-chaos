@@ -16,6 +16,8 @@ export interface Detected {
   rule?: string;
   /** Overrides the element's box, as for an overlap between two elements. */
   box?: Box;
+  /** Tells apart findings of one kind on one element, such as two different crashes. */
+  fingerprint?: string;
 }
 
 interface Box {
@@ -56,7 +58,7 @@ class Context {
       const text = node as Text;
       const owner = text.parentElement;
       if (!owner || !text.data.trim()) continue;
-      if (owner.closest('svg, script, style, noscript, template')) continue;
+      if (owner.closest('script, style, noscript, template')) continue;
       if (this.isHidden(owner)) continue;
       const range = container.ownerDocument.createRange();
       range.selectNodeContents(text);
@@ -99,16 +101,7 @@ class Context {
 
   /** True when `data-chaos-allow` on the element or an ancestor in the cell allows `kind`. */
   allows(el: Element, kind: FindingKind): boolean {
-    for (let node: Element | null = el; node; node = node.parentElement) {
-      const allow = node.getAttribute('data-chaos-allow');
-      if (
-        allow !== null &&
-        (allow.trim() === '' || allow.split(/\s+/).includes(kind))
-      )
-        return true;
-      if (node === this.container) break;
-    }
-    return false;
+    return allows(this.container, el, kind);
   }
 
   /** Ancestors strictly between `el` and the container. */
@@ -181,21 +174,7 @@ function detectClipping(ctx: Context): Detected[] {
     const overY = clipY && el.scrollHeight > el.clientHeight + TOLERANCE;
     if (!overX && !overY) continue;
 
-    const clamp = cs.getPropertyValue('-webkit-line-clamp');
-    const ellipsis =
-      (overX && cs.textOverflow === 'ellipsis') ||
-      (overY && clamp !== '' && clamp !== 'none');
-    if (ellipsis) {
-      if (!ctx.allows(el, 'truncated') && !offersFullText(el, ctx.container)) {
-        out.push({
-          kind: 'truncated',
-          element: el,
-          detail: `“${snippet(el.textContent ?? '')}” is cut short, and no title or aria-label has the full text`,
-        });
-      }
-      continue;
-    }
-    if (ctx.allows(el, 'clipped')) continue;
+    // Only text counts: overflow from a positioned decoration is not a cut.
     const pad = paddingBox(el);
     const cut = ctx.texts.some((run) => {
       if (!el.contains(run.node)) return false;
@@ -217,13 +196,28 @@ function detectClipping(ctx: Context): Detected[] {
         );
       });
     });
-    if (cut) {
-      out.push({
-        kind: 'clipped',
-        element: el,
-        detail: `text needs ${el.scrollWidth}×${el.scrollHeight}, has ${el.clientWidth}×${el.clientHeight}`,
-      });
+    if (!cut) continue;
+
+    const clamp = cs.getPropertyValue('-webkit-line-clamp');
+    const ellipsis =
+      (overX && cs.textOverflow === 'ellipsis') ||
+      (overY && clamp !== '' && clamp !== 'none');
+    if (ellipsis) {
+      if (!ctx.allows(el, 'truncated') && !offersFullText(el, ctx.container)) {
+        out.push({
+          kind: 'truncated',
+          element: el,
+          detail: `“${snippet(el.textContent ?? '')}” is cut short, and no title, aria-label or description has the full text`,
+        });
+      }
+      continue;
     }
+    if (ctx.allows(el, 'clipped')) continue;
+    out.push({
+      kind: 'clipped',
+      element: el,
+      detail: `text needs ${el.scrollWidth}×${el.scrollHeight}, has ${el.clientWidth}×${el.clientHeight}`,
+    });
   }
   return out;
 }
@@ -354,6 +348,10 @@ function detectOverlap(ctx: Context): Detected[] {
       const key = `${idOf(under.owner)}>${idOf(over.owner)}`;
       if (pairs.has(key)) continue;
       pairs.add(key);
+      // An opaque popup (a tooltip, a menu) over the page hides what is
+      // under it on purpose; text colliding inside one popup still counts.
+      const popup = popupOf(ctx, over.owner);
+      if (popup && !popup.contains(under.owner)) continue;
       if (
         ctx.allows(over.owner, 'overlap') ||
         ctx.allows(under.owner, 'overlap')
@@ -411,15 +409,42 @@ function detectBrokenImages(ctx: Context): Detected[] {
 function offersFullText(el: Element, container: Element): boolean {
   const full = normalize(el.textContent ?? '');
   if (!full) return true;
+  const doc = el.ownerDocument;
   for (let node: Element | null = el; node; node = node.parentElement) {
-    if (node.hasAttribute('aria-describedby')) return true;
-    for (const name of ['title', 'aria-label']) {
-      const value = node.getAttribute(name);
-      if (value && normalize(value).includes(full)) return true;
-    }
+    const offered = [
+      node.getAttribute('title'),
+      node.getAttribute('aria-label'),
+    ];
+    // A description or label counts only if its text holds the full text.
+    for (const name of ['aria-describedby', 'aria-labelledby'])
+      for (const id of (node.getAttribute(name) ?? '').split(/\s+/))
+        if (id) offered.push(doc.getElementById(id)?.textContent ?? null);
+    if (offered.some((value) => value && normalize(value).includes(full)))
+      return true;
     if (node === container) break;
   }
   return false;
+}
+
+const POPUP_ROLE = /^(tooltip|dialog|alertdialog|menu|listbox)$/;
+
+/**
+ * The nearest opaque popup around `el`: a tooltip, dialog, menu or listbox
+ * role, a `popover` or a `<dialog>`, with an opaque background. A positioned
+ * button over a message is not a popup: covering the text there is the bug.
+ */
+function popupOf(ctx: Context, el: Element): Element | undefined {
+  for (const node of [el, ...ctx.ancestors(el)]) {
+    const isPopup =
+      POPUP_ROLE.test(node.getAttribute('role') ?? '') ||
+      node.hasAttribute('popover') ||
+      node.tagName === 'DIALOG';
+    if (!isPopup) continue;
+    const cs = ctx.style(node);
+    if (alpha(cs.backgroundColor) >= 1 || cs.backgroundImage !== 'none')
+      return node;
+  }
+  return undefined;
 }
 
 function isVisuallyHidden(el: Element, cs: CSSStyleDeclaration): boolean {
@@ -458,14 +483,19 @@ function alpha(color: string): number {
 
 /** The padding box: the area an overflowing element clips to. */
 function paddingBox(el: Element): Box {
+  // clientWidth and friends are in the element's own layout units; the
+  // rects are rendered (after transforms and zoom). Scale them to match.
   const rect = el.getBoundingClientRect();
-  const left = rect.left + el.clientLeft;
-  const top = rect.top + el.clientTop;
+  const { offsetWidth, offsetHeight } = el as HTMLElement;
+  const sx = offsetWidth ? rect.width / offsetWidth : 1;
+  const sy = offsetHeight ? rect.height / offsetHeight : 1;
+  const left = rect.left + el.clientLeft * sx;
+  const top = rect.top + el.clientTop * sy;
   return {
     left,
     top,
-    right: left + el.clientWidth,
-    bottom: top + el.clientHeight,
+    right: left + el.clientWidth * sx,
+    bottom: top + el.clientHeight * sy,
   };
 }
 
@@ -564,11 +594,61 @@ function cssEscape(text: string): string {
     : text.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
 }
 
-/** The largest computed font size of any visible text in the container. */
-export function largestFontSize(container: HTMLElement): number {
+/** Each visible piece of text and its computed font size, in document order. */
+export function textSizes(
+  container: HTMLElement,
+): { text: string; size: number }[] {
   const ctx = new Context(container);
-  let max = 0;
-  for (const run of ctx.texts)
-    max = Math.max(max, parseFloat(ctx.style(run.owner).fontSize) || 0);
-  return max;
+  return ctx.texts.map((run) => ({
+    text: snippet(run.node.data, 20),
+    size: parseFloat(ctx.style(run.owner).fontSize) || 0,
+  }));
+}
+
+/**
+ * What a person can actually see or hear: the text of rendered text runs,
+ * and user-facing attributes and form values of rendered elements.
+ */
+export function visibleEvidence(container: HTMLElement): {
+  text: string;
+  spaced: string;
+  attributes: string[];
+  elements: Element[];
+} {
+  const ctx = new Context(container);
+  const pieces = ctx.texts.map((run) => run.node.data);
+  const attributes: string[] = [];
+  const elements = ctx.elements.filter((el) => !ctx.isHidden(el));
+  for (const el of elements) {
+    for (const name of ['title', 'aria-label', 'alt', 'placeholder']) {
+      const value = el.getAttribute(name);
+      if (value) attributes.push(normalize(value));
+    }
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+      attributes.push(normalize((el as HTMLInputElement).value));
+  }
+  return {
+    text: normalize(pieces.join('')),
+    spaced: normalize(pieces.join(' ')),
+    attributes,
+    elements,
+  };
+}
+
+/** True when `data-chaos-allow` on `el` or an ancestor up to `container` allows `kind`. */
+export function allows(
+  container: HTMLElement,
+  el: Element,
+  kind: FindingKind,
+): boolean {
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const allow = node.getAttribute('data-chaos-allow');
+    if (
+      allow !== null &&
+      (allow.trim() === '' || allow.split(/\s+/).includes(kind))
+    )
+      return true;
+    if (node === container) break;
+  }
+  return false;
 }

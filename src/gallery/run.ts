@@ -3,12 +3,14 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { CONDITION_IDS, planCell, type CellPlan } from './conditions';
 import {
+  allows,
   detectLayout,
-  largestFontSize,
   normalize,
   relativeRect,
   selectorOf,
   snippet,
+  textSizes,
+  visibleEvidence,
   type Detected,
 } from './detect';
 import { replayQuery } from './location';
@@ -36,15 +38,18 @@ interface CellRun {
   plan: CellPlan;
   seed: string;
   options: GalleryOptions;
-  /** The case's base font size and finding keys, measured in its base cell. */
-  base?:
-    | {
-        fontSize: number;
-        keys: Set<string>;
-        /** Image slots whose URL the base cell rendered, so the prop is wired. */
-        images: Set<string>;
-      }
-    | undefined;
+  /** What the case's base cell measured, for comparison. */
+  base?: BaseInfo | undefined;
+}
+
+/** Measured in a case's base cell and compared against in its other cells. */
+export interface BaseInfo {
+  /** Each visible piece of text and its font size, for font-200. */
+  sizes: { text: string; size: number }[];
+  /** Finding keys, so the same breakage elsewhere counts once. */
+  keys: Set<string>;
+  /** Image slots the base cell rendered as an <img> with its URL, so the prop is wired. */
+  images: Set<string>;
 }
 
 /**
@@ -103,7 +108,12 @@ export async function sweep(
   return buildReport(seed, cases, conditions, cells, problems);
 }
 
-type BaseCell = GalleryCell & { baseInfo?: CellRun['base'] };
+type BaseCell = GalleryCell & { baseInfo?: BaseInfo | undefined };
+
+/** The base measurements a just-checked base cell carries (until `sweep` takes them). */
+export function baseInfoOf(cell: GalleryCell): BaseInfo | undefined {
+  return (cell as BaseCell).baseInfo;
+}
 
 /** Checks the cases and condition list, and puts `base` first. */
 export function resolveConditions(
@@ -187,6 +197,10 @@ class CellBoundary extends Component<
 /**
  * Mounts one cell into `host`, waits for it to settle, and checks it.
  * The caller unmounts it; `<Gallery>` keeps it on screen until then.
+ *
+ * The cell owns everything it sets up until it returns: on any failure (a
+ * throwing `wrap`, a rejecting axe) it restores `console.error`, unmounts
+ * its root, removes its listener and its container, and rethrows.
  */
 export async function mountCell(
   run: CellRun,
@@ -209,60 +223,85 @@ export async function mountCell(
     ...(plan.fontScale !== 1 ? { fontSize: `${plan.fontScale * 100}%` } : {}),
   });
   if (plan.dir) container.dir = plan.dir;
-  host.appendChild(container);
 
   const errors: unknown[] = [];
   const logged: string[] = [];
   const failedImages = new Set<string>();
   const onImageError = (event: Event) => {
-    const target = event.target as Element | null;
-    if (target?.tagName === 'IMG')
+    const target = event.target as HTMLImageElement | null;
+    if (target?.tagName === 'IMG') {
       failedImages.add(target.getAttribute('src') ?? '');
+      if (target.currentSrc) failedImages.add(target.currentSrc);
+    }
   };
-  container.addEventListener('error', onImageError, true);
-  const originalError = console.error;
-  console.error = (...args: unknown[]) => {
-    logged.push(formatConsole(args));
+  let root: Root | undefined;
+  const dispose = () => {
+    container.removeEventListener('error', onImageError, true);
+    root?.unmount();
+    root = undefined;
+    container.remove();
   };
 
-  const info = { case: plan.case.id, condition: plan.condition };
-  let node: ReactNode = createElement(plan.case.component, plan.props);
-  if (options.wrap) node = options.wrap(node, info);
-  let root: Root | undefined;
   try {
-    root = createRoot(container, {
+    container.addEventListener('error', onImageError, true);
+    host.appendChild(container);
+    const info = { case: plan.case.id, condition: plan.condition };
+    let node: ReactNode = createElement(plan.case.component, plan.props);
+    if (options.wrap) node = options.wrap(node, info);
+    const mounted = (root = createRoot(container, {
       // React 19 reports caught errors here; the boundary records them.
       onCaughtError: () => {},
-    } as Parameters<typeof createRoot>[1]);
-    const mounted = root;
-    flushSync(() => {
-      mounted.render(
-        createElement(CellBoundary, { onError: (e) => errors.push(e) }, node),
-      );
-    });
-    await settle(container, options.quietMs ?? 50, options.timeoutMs ?? 2000);
-  } finally {
-    console.error = originalError;
+    } as Parameters<typeof createRoot>[1]));
+    // console.error is intercepted only while the cell mounts, which is
+    // synchronous (render, layout effects and the effects of this sync
+    // render), so nothing else on the page can log into it, and it is
+    // restored before any await.
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(formatConsole(args));
+    };
+    try {
+      flushSync(() => {
+        mounted.render(
+          createElement(CellBoundary, { onError: (e) => errors.push(e) }, node),
+        );
+      });
+    } finally {
+      console.error = originalError;
+    }
+    const settled = await settle(
+      container,
+      options.quietMs ?? 50,
+      options.timeoutMs ?? 2000,
+    );
     container.removeEventListener('error', onImageError, true);
+    const cell = await check(run, container, {
+      errors,
+      logged,
+      failedImages,
+      settled,
+    });
+    return { cell, unmount: dispose };
+  } catch (error) {
+    dispose();
+    throw error;
   }
-
-  const cell = await check(run, container, { errors, logged, failedImages });
-  const finalRoot = root;
-  return {
-    cell,
-    unmount() {
-      finalRoot?.unmount();
-      container.remove();
-    },
-  };
 }
 
-/** Waits until nothing in the container has changed for `quietMs` and every image is done. */
+interface Settled {
+  /** True when fonts, images and the DOM were all done before the timeout. */
+  done: boolean;
+  /** What was still pending at the timeout. */
+  waiting: string[];
+  timeoutMs: number;
+}
+
+/** Waits until nothing in the container has changed for `quietMs` and every font and image is done. */
 async function settle(
   container: HTMLElement,
   quietMs: number,
   timeoutMs: number,
-) {
+): Promise<Settled> {
   const start = performance.now();
   let last = start;
   const observer = new MutationObserver(() => {
@@ -274,22 +313,35 @@ async function settle(
     attributes: true,
     characterData: true,
   });
+  const pending = (now: number) => {
+    const waiting: string[] = [];
+    const fonts = container.ownerDocument.fonts;
+    if (fonts && fonts.status !== 'loaded')
+      waiting.push('a webfont was still loading');
+    const images = Array.from(container.querySelectorAll('img')).filter(
+      (img) => !img.complete,
+    ).length;
+    if (images)
+      waiting.push(
+        `${images} image${images === 1 ? ' was' : 's were'} still loading`,
+      );
+    if (now - last < quietMs) waiting.push('the DOM was still changing');
+    return waiting;
+  };
   try {
     await frame();
     for (;;) {
       await frame();
       const now = performance.now();
-      if (now - start > timeoutMs) break;
-      const fonts = container.ownerDocument.fonts;
-      if (fonts && fonts.status !== 'loaded') continue;
-      const images = Array.from(container.querySelectorAll('img'));
-      if (images.some((img) => !img.complete)) continue;
-      if (now - last >= quietMs) break;
+      const waiting = pending(now);
+      if (!waiting.length) break;
+      if (now - start > timeoutMs) return { done: false, waiting, timeoutMs };
     }
   } finally {
     observer.disconnect();
   }
   await frame();
+  return { done: true, waiting: [], timeoutMs };
 }
 
 function frame(): Promise<void> {
@@ -309,6 +361,7 @@ interface Recorded {
   errors: unknown[];
   logged: string[];
   failedImages: Set<string>;
+  settled: Settled;
 }
 
 async function check(
@@ -335,8 +388,13 @@ async function check(
       kind: 'crash',
       element: container,
       detail: `rendering threw: ${messageOf(first)}`,
+      fingerprint: messageOf(first),
     });
   } else {
+    if (!recorded.settled.done)
+      unreached.push(
+        `did not settle within ${recorded.settled.timeoutMs} ms (${recorded.settled.waiting.join(', ')}), so the layout measured may not be the final one; raise timeoutMs or fix what never finishes`,
+      );
     detected.push(...detectLayout(container));
     detected.push(
       ...reach(plan, container, recorded.failedImages, unreached, base),
@@ -348,33 +406,33 @@ async function check(
         detail: `console.error${
           recorded.logged.length > 1 ? ` (${recorded.logged.length} calls)` : ''
         }: ${snippet(recorded.logged[0]!, 160)}`,
+        fingerprint: recorded.logged[0]!,
       });
     if (options.axe) detected.push(...(await runAxe(options, container)));
   }
 
-  let fontSize = 0;
+  const sizes =
+    laidOut && !error && plan.condition === 'base' ? textSizes(container) : [];
   if (
+    plan.condition === 'font-200' &&
     laidOut &&
     !error &&
-    (plan.condition === 'base' || plan.condition === 'font-200')
-  )
-    fontSize = largestFontSize(container);
-  if (plan.condition === 'font-200' && !error && base && base.fontSize > 0) {
-    if (fontSize < base.fontSize * 1.5)
-      unreached.push(
-        `text did not grow (${base.fontSize}px → ${fontSize}px): it is sized in px or rem, and font-200 doubles the container's font size, so only text sized in em or % grows. Size it in em, or skip font-200 for this case`,
-      );
+    base?.sizes.length
+  ) {
+    const reason = fontDidNotGrow(base.sizes, textSizes(container));
+    if (reason) unreached.push(reason);
   }
 
   // One finding per kind, rule and element: a rule broken by 500 rows' links
-  // is one finding "(and 499 more like it)", not 500.
+  // is one finding "(and 499 more like it)", not 500. Crashes and console
+  // errors also key on their message, so a different error is not "as in base".
   const groups = new Map<
     string,
     { d: Detected; selector: string; count: number }
   >();
   for (const d of detected) {
     const selector = selectorOf(container, d.element);
-    const key = findingKey(d.kind, d.rule, selector);
+    const key = findingKey(d.kind, d.rule, selector, d.fingerprint);
     const group = groups.get(key);
     if (group) group.count++;
     else groups.set(key, { d, selector, count: 1 });
@@ -411,37 +469,77 @@ async function check(
   };
   if (plan.condition === 'base')
     cell.baseInfo = {
-      fontSize,
-      images: new Set(
-        plan.expect
-          .filter((e) => e.kind === 'image' && e.values)
-          .map((e) => e.slot)
-          .filter(
-            (slot) =>
-              laidOut &&
-              !unreached.some((r) => r.startsWith(`image slot "${slot}"`)),
-          ),
-      ),
-      keys: new Set(
-        findings.map((f) => findingKey(f.kind, f.rule, f.selector)),
-      ),
+      sizes,
+      images:
+        laidOut && !error ? renderedImageSlots(plan, container) : new Set(),
+      keys: new Set(groups.keys()),
     };
   return cell;
+}
+
+/**
+ * Compares text run by run with the base cell: font-200 doubles the
+ * container's font size, so text sized in px or rem cannot grow. Returns the
+ * reason the cell proves nothing, or undefined when every piece grew.
+ */
+function fontDidNotGrow(
+  before: { text: string; size: number }[],
+  after: { text: string; size: number }[],
+): string | undefined {
+  const pairs =
+    before.length === after.length
+      ? before.map((b, i) => [b, after[i]!] as const)
+      : [
+          [
+            {
+              text: 'the largest text',
+              size: Math.max(...before.map((b) => b.size)),
+            },
+            { text: '', size: Math.max(0, ...after.map((a) => a.size)) },
+          ] as const,
+        ];
+  const stuck = pairs.filter(([b, a]) => b.size > 0 && a.size < b.size * 1.5);
+  if (!stuck.length) return undefined;
+  const [b, a] = stuck[0]!;
+  const what =
+    before.length === after.length
+      ? `${pairs.length === 1 ? 'The text' : `${stuck.length} of ${pairs.length} pieces of text`} did not grow: “${b.text}” ${a.size === b.size ? `stayed ${b.size}px` : `went from ${b.size}px to ${a.size}px`}${stuck.length > 1 ? ` (and ${stuck.length - 1} more)` : ''}`
+      : `the largest text did not grow (${b.size}px → ${a.size}px)`;
+  return `${what}. font-200 doubles the container's font size, so only text sized in em or % grows; size it in em, or skip font-200 for this case`;
+}
+
+/** Image slots whose URL an <img> in the container is actually showing. */
+function renderedImageSlots(
+  plan: CellPlan,
+  container: HTMLElement,
+): Set<string> {
+  const shown = new Set<string>();
+  const images = Array.from(container.querySelectorAll('img'));
+  for (const { slot, kind, values } of plan.expect)
+    if (
+      kind === 'image' &&
+      values &&
+      images.some((img) => img.currentSrc === values[0])
+    )
+      shown.add(slot);
+  return shown;
 }
 
 function findingKey(
   kind: string,
   rule: string | undefined,
   selector: string,
+  fingerprint?: string,
 ): string {
-  return `${kind}|${rule ?? ''}|${selector}`;
+  return `${kind}|${rule ?? ''}|${selector}|${fingerprint ?? ''}`;
 }
 
 /**
- * Checks that every slot's value reached the screen: as text, in an
- * attribute (`title`, `aria-label`, `alt`, `placeholder`), or as a form
- * value. Text cut short in JavaScript ("Maximiliana Wolf…") with no full text
- * anywhere is a `truncated` finding.
+ * Checks that every slot's value reached the screen: as rendered text, in a
+ * user-facing attribute (`title`, `aria-label`, `alt`, `placeholder`) of a
+ * rendered element, or as a form value. Hidden elements do not count. Text
+ * cut short in JavaScript ("Maximiliana Wolf…") with no full text anywhere
+ * is a `truncated` finding.
  */
 function reach(
   plan: CellPlan,
@@ -451,47 +549,53 @@ function reach(
   base: CellRun['base'],
 ): Detected[] {
   const found: Detected[] = [];
+  const evidence = visibleEvidence(container);
   // "Maximiliana …" and "Maximiliana…" are the same cut.
-  const shown = normalize(container.textContent ?? '').replace(
-    /\s+(…|\.\.\.)/g,
-    '$1',
-  );
-  const attributes: string[] = [];
-  for (const el of Array.from(container.querySelectorAll('*'))) {
-    for (const name of ['title', 'aria-label', 'alt', 'placeholder']) {
-      const value = el.getAttribute(name);
-      if (value) attributes.push(normalize(value));
-    }
-    if ('value' in el && typeof (el as HTMLInputElement).value === 'string')
-      attributes.push(normalize((el as HTMLInputElement).value));
-  }
+  const tidy = (text: string) => text.replace(/\s+(…|\.\.\.)/g, '$1');
+  const shown = [tidy(evidence.text), tidy(evidence.spaced)];
   const appears = (value: string) => {
     const v = normalize(value);
-    return shown.includes(v) || attributes.some((a) => a.includes(v));
+    return (
+      shown.some((text) => text.includes(v)) ||
+      evidence.attributes.some((a) => a.includes(v))
+    );
   };
 
   for (const { slot, kind, values } of plan.expect) {
     if (values === null) continue;
     if (kind === 'image') {
       const src = values[0]!;
-      const present = Array.from(container.querySelectorAll('img')).some(
-        (img) => img.getAttribute('src') === src || img.currentSrc === src,
+      const images = Array.from(container.querySelectorAll('img'));
+      if (failedImages.has(src)) continue; // the browser tried it and it failed
+      if (images.some((img) => img.currentSrc === src)) continue;
+      if (images.some((img) => img.getAttribute('src') === src)) {
+        unreached.push(
+          `image slot "${slot}" is in src, but the browser picked another source (srcset or <picture>), so the image was never tried`,
+        );
+        continue;
+      }
+      // A component that loads images off the DOM (Radix's Avatar) never
+      // puts a failed URL on screen. If the base cell showed this slot's
+      // image as an <img>, the prop is wired, and its absence now means the
+      // component swapped the image for something else.
+      if (plan.condition !== 'base' && base?.images.has(slot)) continue;
+      const background = Array.from(
+        container.querySelectorAll<HTMLElement>('[style]'),
+      ).some((el) => el.style.backgroundImage.includes(src));
+      if (background && plan.condition === 'base') continue;
+      unreached.push(
+        background
+          ? `image slot "${slot}" is a CSS background, whose failure cannot be seen`
+          : `image slot "${slot}" never rendered its URL`,
       );
-      // A component that loads images off-DOM (Radix's Avatar) never puts a
-      // failed URL on screen. If the base cell rendered this slot's URL, the
-      // prop is wired, and its absence now means the component swapped the
-      // image for something else: that counts as reached.
-      if (
-        !present &&
-        !failedImages.has(src) &&
-        !container.innerHTML.includes(src) &&
-        !(plan.condition !== 'base' && base?.images.has(slot))
-      )
-        unreached.push(`image slot "${slot}" never rendered its URL`);
       continue;
     }
     if (kind === 'data') {
-      if (!values.some(appears))
+      if (!values.length)
+        unreached.push(
+          `data slot "${slot}": its rows hold no text or numbers to look for, so whether they rendered cannot be checked`,
+        );
+      else if (!values.some(appears))
         unreached.push(
           `data slot "${slot}": none of its rows' text reached the screen`,
         );
@@ -499,9 +603,12 @@ function reach(
     }
     const value = values[0]!;
     if (appears(value)) continue;
-    const cut = cutInScript(value, shown);
+    const cut = shown
+      .map((text) => cutInScript(value, text))
+      .find((c) => c !== undefined);
     if (cut) {
-      const element = findTextElement(container, cut) ?? container;
+      const element = findTextElement(evidence.elements, cut) ?? container;
+      if (allows(container, element, 'truncated')) continue;
       found.push({
         kind: 'truncated',
         element,
@@ -527,12 +634,17 @@ function cutInScript(value: string, shown: string): string | undefined {
 }
 
 function findTextElement(
-  container: HTMLElement,
+  elements: Element[],
   text: string,
 ): Element | undefined {
   let best: Element | undefined;
-  for (const el of Array.from(container.querySelectorAll('*')))
-    if (normalize(el.textContent ?? '').includes(text)) best = el;
+  for (const el of elements)
+    if (
+      normalize(el.textContent ?? '')
+        .replace(/\s+(…|\.\.\.)/g, '$1')
+        .includes(text)
+    )
+      best = el;
   return best;
 }
 

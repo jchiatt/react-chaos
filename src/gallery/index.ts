@@ -1,9 +1,8 @@
 // react-chaos/gallery: render every component under hostile conditions and
 // find what breaks, with no baseline image. Needs a real browser and react-dom.
 export {
-  defineCases,
+  defineCase,
   fromStories,
-  inferSlots,
   type CaseSpec,
   type StoryLike,
   type StorySlots,
@@ -16,7 +15,6 @@ export {
   replayQuery,
   type GalleryReplay,
 } from './location';
-export { pseudoLocalize } from './corpus';
 export { runGallery } from './run';
 export type {
   AxeLike,

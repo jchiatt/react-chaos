@@ -80,7 +80,11 @@ const TEXT_CONDITIONS = new Set<ConditionId>([
 ]);
 
 /** Keys of a row that are identifiers, not shown text: kept unique, never made hostile. */
-const ID_KEY = /^(id|key|uuid|guid|_id)$|Id$|^(href|url|src|to)$/;
+/** Keys that identify a row: kept unique when rows repeat, kept when others are nulled. */
+const IDENTITY_KEY = /^(id|key|uuid|guid|_id)$|Id$/;
+/** Keys that are not shown text: identities and resource URLs. Never made hostile. */
+const ID_KEY =
+  /^(id|key|uuid|guid|_id)$|Id$|^(href|url|src|to)$|(Url|Src|Href)$/;
 
 /** Plans one cell: which props it renders with and what the container looks like. */
 export function planCell(
@@ -94,6 +98,11 @@ export function planCell(
   const rng = (slot: string) => random(seed, caseDef.id, condition, slot);
   const hasText = caseDef.text.length > 0;
   const hasData = caseDef.data.some((slot) => isRows(caseDef.base[slot]));
+  // Text conditions reach rows only through their string fields.
+  const hasRowText = caseDef.data.some((slot) => {
+    const rows = caseDef.base[slot];
+    return isRows(rows) && visibleStrings(rows, false) !== null;
+  });
   const textual = TEXT_CONDITIONS.has(condition);
 
   let applies = !caseDef.skip.includes(condition);
@@ -105,7 +114,7 @@ export function planCell(
     // Always meaningful.
   } else if (condition === 'rtl') {
     // `dir` alone can break a layout, so rtl applies with no slots too.
-  } else if (textual) applies &&= hasText || hasData;
+  } else if (textual) applies &&= hasText || hasRowText;
   else if (condition === 'empty')
     applies &&= hasText || caseDef.images.length > 0 || caseDef.data.length > 0;
   else if (condition === 'null-data' || condition === 'huge-data')
@@ -157,7 +166,8 @@ export function planCell(
     expect.push({
       slot,
       kind: 'data',
-      values: rows.length ? visibleStrings(rows) : null,
+      // Rows with nothing to look for cannot be checked: [] makes them unreached.
+      values: rows.length ? (visibleStrings(rows) ?? []) : null,
     });
   }
 
@@ -209,7 +219,7 @@ function halfNull(row: unknown, index: number): unknown {
     return index % 2 === 0 ? null : row;
   const out: Record<string, unknown> = {};
   Object.entries(row).forEach(([key, value], j) => {
-    out[key] = ID_KEY.test(key) || (index + j) % 2 === 1 ? value : null;
+    out[key] = IDENTITY_KEY.test(key) || (index + j) % 2 === 1 ? value : null;
   });
   return out;
 }
@@ -220,7 +230,7 @@ function cycleRow(base: unknown[], index: number): unknown {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
-    out[key] = !ID_KEY.test(key)
+    out[key] = !IDENTITY_KEY.test(key)
       ? value
       : typeof value === 'number'
         ? value + index * 100_000
@@ -243,15 +253,22 @@ function mapStrings(row: unknown, fn: (text: string) => string): unknown {
   return out;
 }
 
-/** Up to 40 strings from the rows that a component would show. */
-function visibleStrings(rows: unknown[]): string[] | null {
+/**
+ * Up to 40 values from the rows that a component would show: strings, and
+ * finite numbers when `numbers` is true. Identity and URL fields are left out.
+ */
+function visibleStrings(rows: unknown[], numbers = true): string[] | null {
   const out: string[] = [];
+  const take = (value: unknown) => {
+    if (typeof value === 'string' && value) out.push(value);
+    else if (numbers && typeof value === 'number' && Number.isFinite(value))
+      out.push(String(value));
+  };
   for (const row of rows.slice(0, 20)) {
-    if (typeof row === 'string' && row) out.push(row);
-    else if (row && typeof row === 'object')
+    if (row && typeof row === 'object' && !Array.isArray(row)) {
       for (const [key, value] of Object.entries(row))
-        if (typeof value === 'string' && value && !ID_KEY.test(key))
-          out.push(value);
+        if (!ID_KEY.test(key)) take(value);
+    } else take(row);
     if (out.length >= 40) break;
   }
   return out.length ? out : null;

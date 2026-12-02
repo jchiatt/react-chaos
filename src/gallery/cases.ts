@@ -30,10 +30,10 @@ export interface CaseSpec<P> {
  * a type cannot tell a visible label from a `className`.
  *
  * ```tsx
- * defineCases(Button, { base: { children: 'Save' }, text: ['children'] })
+ * defineCase(Button, { base: { children: 'Save' }, text: ['children'] })
  * ```
  */
-export function defineCases<P extends object>(
+export function defineCase<P extends object>(
   component: ComponentType<P>,
   spec: CaseSpec<NoInfer<P>>,
 ): GalleryCase {
