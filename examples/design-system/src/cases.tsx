@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { defineCases, type CellInfo } from 'react-chaos/gallery';
+import { defineCase, type CellInfo } from 'react-chaos/gallery';
 import {
   Avatar,
   Badge,
@@ -21,35 +21,35 @@ export const ANN_PHOTO =
 
 /** Kiln UI's components and the props that hostile content goes into. */
 export const cases = [
-  defineCases(Button, {
+  defineCase(Button, {
     base: { children: 'Save draft', variant: 'primary' },
     text: ['children'],
     width: 240,
     // A button with no label is the caller's bug, not the button's.
     skip: ['empty'],
   }),
-  defineCases(Badge, {
+  defineCase(Badge, {
     base: { children: 'Handmade' },
     text: ['children'],
     width: 200,
   }),
-  defineCases(Avatar, {
+  defineCase(Avatar, {
     base: { name: 'Ann Lee', src: ANN_PHOTO },
     text: ['name'],
     images: ['src'],
     width: 120,
   }),
-  defineCases(UserCard, {
+  defineCase(UserCard, {
     base: { name: 'Ann Lee', email: 'ann@kiln.example', role: 'Admin' },
     text: ['name', 'email', 'role'],
     width: 320,
   }),
-  defineCases(Toast, {
+  defineCase(Toast, {
     base: { message: 'Moved “Tidal Mug” to your bag.', action: 'Undo' },
     text: ['message', 'action'],
     width: 360,
   }),
-  defineCases(Breadcrumbs, {
+  defineCase(Breadcrumbs, {
     base: {
       items: [
         { label: 'Shop', href: '/shop' },
@@ -60,7 +60,7 @@ export const cases = [
     data: ['items'],
     width: 360,
   }),
-  defineCases(MembersTable, {
+  defineCase(MembersTable, {
     base: {
       caption: 'Studio members',
       rows: [

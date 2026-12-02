@@ -343,18 +343,18 @@ Name each component's normal props, and which of them hold text, images or rows:
 
 ```tsx
 // gallery.cases.tsx
-import { defineCases, fromStories } from 'react-chaos/gallery';
+import { defineCase, fromStories } from 'react-chaos/gallery';
 import { composeStories } from '@storybook/react';
 import * as cardStories from './Card.stories';
 
 export const cases = [
-  defineCases(Button, { base: { children: 'Save draft' }, text: ['children'] }),
-  defineCases(Avatar, {
+  defineCase(Button, { base: { children: 'Save draft' }, text: ['children'] }),
+  defineCase(Avatar, {
     base: { name: 'Ann Lee', src: '/ann.png' },
     text: ['name'],
     images: ['src'],
   }),
-  defineCases(MembersTable, {
+  defineCase(MembersTable, {
     base: { caption: 'Members', rows },
     text: ['caption'],
     data: ['rows'], // [], half the fields null, 500 rows
@@ -398,7 +398,7 @@ members-table     ✓     ✗1         ✗1           ✓       ✓      ✓    
 ✗ button × long-text: clipped button.kiln-button.kiln-button--primary: text needs 432×40, has 128×40
     children = "Enregistrer les modifications et revenir au tableau de bord"
     replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=long-text
-✗ user-card × narrow: truncated div.kiln-usercard__name: “Ann Lee” is cut short, and no title or aria-label has the full text
+✗ user-card × narrow: truncated div.kiln-usercard__name: “Ann Lee” is cut short, and no title, aria-label or description has the full text
     name = "Ann Lee", email = "ann@kiln.example", role = "Admin"
     replay ?gallery-seed=kiln-ui&gallery-case=user-card&gallery-condition=narrow
 ✗ toast × pseudo: overlap button.kiln-toast__action: “[ŬŬƞḓǿǿ]” is drawn over “[Ḿǿǿṽḗḗḓ “Ŧīīḓȧȧŀ Ḿŭŭɠ” ŧǿǿ…”
@@ -414,40 +414,40 @@ The badge's contrast bug breaks its `base` cell, so every other column marks it 
 
 ### Conditions
 
-| Condition     | What the cell gets                                                                                                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `base`        | The case's own props. Breakage here is a bug before any chaos, and the other columns are compared with it.                                    |
-| `long-text`   | Each text slot at least 3× longer, from real strings: German, Finnish, Portuguese and French UI labels, a 47-character name, a payment error. |
-| `unbreakable` | A 60-letter compound word, a long email or a hash: nowhere to break a line.                                                                   |
-| `pseudo`      | Pseudo-localized: `Save draft` → `[Şȧȧṽḗḗ ḓřȧȧƒŧ]`, about 40% longer.                                                                         |
-| `emoji`       | ZWJ families, skin tones and flags around the text.                                                                                           |
-| `rtl`         | Arabic or Hebrew text, some mixed with Latin, in a `dir="rtl"` container.                                                                     |
-| `empty`       | `''` for text, `[]` for rows, no image.                                                                                                       |
-| `null-data`   | Every row with half its fields `null` (ids kept).                                                                                             |
-| `huge-data`   | 500 rows (ids kept unique).                                                                                                                   |
-| `img-404`     | Every image slot points at an image that fails to decode: no network, no timing.                                                              |
-| `narrow`      | The container at half its width, at most 320 px.                                                                                              |
-| `font-200`    | The container's font size doubled. Text sized in `px` or `rem` cannot grow this way; such a cell is `unreached`, with the reason, not a pass. |
+| Condition     | What the cell gets                                                                                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base`        | The case's own props. Breakage here is a bug before any chaos, and the other columns are compared with it.                                                                                          |
+| `long-text`   | Each text slot at least 3× longer, from real strings: German, Finnish, Portuguese and French UI labels, a 47-character name, a payment error.                                                       |
+| `unbreakable` | A 60-letter compound word, a long email or a hash: nowhere to break a line.                                                                                                                         |
+| `pseudo`      | Pseudo-localized: `Save draft` → `[Şȧȧṽḗḗ ḓřȧȧƒŧ]`, about 40% longer.                                                                                                                               |
+| `emoji`       | ZWJ families, skin tones and flags around the text.                                                                                                                                                 |
+| `rtl`         | Arabic or Hebrew text, some mixed with Latin, in a `dir="rtl"` container.                                                                                                                           |
+| `empty`       | `''` for text, `[]` for rows, no image.                                                                                                                                                             |
+| `null-data`   | Every row with half its fields `null` (ids kept).                                                                                                                                                   |
+| `huge-data`   | 500 rows (ids kept unique).                                                                                                                                                                         |
+| `img-404`     | Every image slot points at an image that fails to decode: no network, no timing.                                                                                                                    |
+| `narrow`      | The container at half its width, at most 320 px.                                                                                                                                                    |
+| `font-200`    | The container's font size doubled. Each piece of text is compared with the base cell; text sized in `px` or `rem` cannot grow this way, so such a cell is `unreached`, naming the text, not a pass. |
 
-Text conditions also reach the string fields of rows. A condition that changes nothing for a case (an image condition with no image slot) is `n/a`. The seed picks which long string, unbreakable token and emoji each slot gets, so the same seed renders the same gallery and a new seed rolls new content.
+Text conditions also reach the string fields of rows (not ids or URLs, which stay valid; only ids are made unique in `huge-data`). A condition that changes nothing for a case (an image condition with no image slot, a text condition over rows of numbers) is `n/a`. The seed picks which long string, unbreakable token and emoji each slot gets, so the same seed gives the same inputs and, in the same browser and fonts, the same layout findings; a new seed rolls new content.
 
 ### What counts as broken
 
-| Kind                | Finds                                                                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `clipped`           | An `overflow: hidden` or `clip` element whose content overflows it and cuts off **text**. Clipped decoration (a cropped photo) is fine.           |
-| `truncated`         | An ellipsis or line clamp that is active, or text cut in JavaScript ("Maximiliana Wolf…"), with no `title` or `aria-label` holding the full text. |
-| `overflow`          | Text spilling out of the painted box (background, border, shadow) it sits in.                                                                     |
-| `escapes-container` | In-flow content poking out of the container's sides. Positioned elements and anything in a scroll container are skipped.                          |
-| `overlap`           | Text drawn over other text, after clipping, so an ellipsized name beside a badge is not an overlap.                                               |
-| `broken-image`      | An `<img>` that failed or has no source and is still shown, with nothing in its place. Hidden, removed or `alt=""` over initials is a fallback.   |
-| `crash`             | Rendering threw. The cell shows the error; the rest of the gallery still runs.                                                                    |
-| `console-error`     | `console.error` while the cell rendered, such as React's duplicate-key warning under `huge-data`.                                                 |
-| `axe`               | axe-core violations inside the cell, when you pass `axe`. WCAG 2.x A and AA rules only, by default.                                               |
+| Kind                | Finds                                                                                                                                                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clipped`           | An `overflow: hidden` or `clip` element whose content overflows it and cuts off **text**. Clipped decoration (a cropped photo) is fine.                                                                                                  |
+| `truncated`         | An ellipsis or line clamp that actually cuts text, or text cut in JavaScript ("Maximiliana Wolf…"), with no `title`, `aria-label` or referenced description holding the full text.                                                       |
+| `overflow`          | Text spilling out of the painted box (background, border, shadow) it sits in.                                                                                                                                                            |
+| `escapes-container` | In-flow content poking out of the container's sides. Positioned elements and anything in a scroll container are skipped.                                                                                                                 |
+| `overlap`           | Text drawn over other text (HTML or SVG), after clipping, so an ellipsized name beside a badge is not an overlap. An opaque tooltip, dialog, menu or popover over the page is meant to cover it; text colliding inside one still counts. |
+| `broken-image`      | An `<img>` that failed or has no source and is still shown, with nothing in its place. Hidden, removed or `alt=""` over initials is a fallback.                                                                                          |
+| `crash`             | Rendering threw. The cell shows the error; the rest of the gallery still runs.                                                                                                                                                           |
+| `console-error`     | `console.error` while the cell mounted (its first, synchronous render and effects), such as React's duplicate-key warning under `huge-data`. Later calls, from timers or other cells, go to the real console.                            |
+| `axe`               | axe-core violations inside the cell, when you pass `axe`. WCAG 2.x A and AA rules only, by default.                                                                                                                                      |
 
 Visually hidden elements are skipped, and `data-chaos-allow="clipped"` (or any kinds, space-separated, or none for all) opts an element and its subtree out. Findings get a 1 px allowance for rounding, and vertical clipping needs a quarter of a line, so a tight line height is not a finding.
 
-A slot whose value never reached the screen (not as text, `title`, `aria-label`, `alt` or a form value) makes its cell `unreached`. Like an unreached fault in the blast radius, it proves nothing, so the report is not `ok`. That catches a case whose slots are misnamed, and a component that quietly ignores a prop.
+A slot whose value never reached the screen (not as rendered text, nor as `title`, `aria-label`, `alt`, `placeholder` or a form value of a rendered element; hidden elements do not count, and an image counts only if the browser actually used its URL, not a `srcset` alternative) makes its cell `unreached`. So does a cell that has not settled by `timeoutMs` (a webfont or image still loading, the DOM still changing): what it measured may not be the final layout. Like an unreached fault in the blast radius, it proves nothing, so the report is not `ok`. That catches a case whose slots are misnamed, and a component that quietly ignores a prop.
 
 | Option       | Meaning                                                                                   |
 | ------------ | ----------------------------------------------------------------------------------------- |
@@ -461,7 +461,7 @@ A slot whose value never reached the screen (not as text, `title`, `aria-label`,
 | `timeoutMs`  | The longest a cell may take to settle (fonts, images, effects). Default 2000.             |
 | `onCell`     | Called with each cell as it finishes.                                                     |
 
-`defineCases` also takes `id`, `name`, `width` (default 320) and `skip` (conditions that make no sense for the case). The report is plain data: `cells` (status, findings with a selector, a box relative to the cell, a detail and a replay link, the values used, any crash's stack), `findings` (those not already in `base`), `problems` and a `summary`.
+`defineCase` also takes `id`, `name`, `width` (default 320) and `skip` (conditions that make no sense for the case). The report is plain data: `cells` (status, findings with a selector, a box relative to the cell, a detail and a replay link, the values used, any crash's stack), `findings` (those not already in `base`), `problems` and a `summary`.
 
 ### Limits
 
@@ -469,6 +469,7 @@ A slot whose value never reached the screen (not as text, `title`, `aria-label`,
 - Text widths depend on fonts. Bundle a webfont with your components (the example uses Inter) and run CI in one browser build, or findings near a threshold can differ between machines.
 - `font-200` approximates text zoom by doubling the container's font size, so only `em` and `%` sizes grow.
 - Emulated forced colors, slow images and layout shift are not in this version: they need a browser-level hook a page cannot reach.
+- React warns once per component per page (a missing `key`, for one), so a second run in the same page can miss a `console-error` the first found. For an authoritative run use a fresh page: Vitest runs each test file in its own.
 - The live gallery measures each cell in place, so the page around it must not clip or cover it while it runs.
 
 ## Migrating from 0.1 or 1.0

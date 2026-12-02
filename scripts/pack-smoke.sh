@@ -55,8 +55,8 @@ console.log('esm shouldFail:', shouldFail({ seed: 's', id: 'x', probability: 0.5
 const gallery = await import('react-chaos/gallery');
 const cjsGallery = (await import('node:module')).createRequire(import.meta.url)('react-chaos/gallery');
 if (gallery.runGallery !== cjsGallery.runGallery) throw new Error('ESM and CJS gallery differ');
-const [button] = [gallery.defineCases(Hello, { base: { label: 'Save' }, text: ['label'] })];
-console.log('esm gallery:', button.id, gallery.pseudoLocalize('Save'), gallery.CONDITIONS.length, 'conditions');
+const [button] = [gallery.defineCase(Hello, { base: { label: 'Save' }, text: ['label'] })];
+console.log('esm gallery:', button.id, gallery.CONDITIONS.length, 'conditions');
 JS
 
 # An ESM app whose provider wraps a component from a CommonJS library: both
@@ -228,10 +228,10 @@ export const text: Promise<string> = report.then(formatBlastRadius);
 TS
 cat > gallery.mts <<'TS'
 import { createElement } from 'react';
-import { defineCases, formatGallery, fromStories, runGallery, type GalleryReport } from 'react-chaos/gallery';
+import { defineCase, formatGallery, fromStories, runGallery, type GalleryReport } from 'react-chaos/gallery';
 const Label = (props: { label: string; src?: string }) => createElement('p', null, props.label);
 const cases = [
-  defineCases(Label, { base: { label: 'Save' }, text: ['label'], images: ['src'], width: undefined }),
+  defineCase(Label, { base: { label: 'Save' }, text: ['label'], images: ['src'], width: undefined }),
   ...fromStories({ Primary: Object.assign(Label, { args: { label: 'Hi' } }) }),
 ];
 export const report: Promise<GalleryReport> = runGallery(cases, { seed: 's', axe: undefined, onCell: (cell) => console.log(cell.status, cell.replay) });
