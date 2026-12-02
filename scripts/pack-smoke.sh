@@ -90,6 +90,8 @@ const { JSDOM } = require(process.env.ROOT_JSDOM);
 const { window } = new JSDOM('<!doctype html><body></body>');
 globalThis.window = window;
 globalThis.document = window.document;
+// Node 21+ has a global navigator; react-dom reads it, so lend jsdom's to Node 20.
+if (typeof navigator === 'undefined') globalThis.navigator = window.navigator;
 const { createRoot } = await import('react-dom/client');
 const { SteadyState, formatBlastRadius, runBlastRadius } = await import('react-chaos');
 const lib = (await import('./lib.cjs')).default;
