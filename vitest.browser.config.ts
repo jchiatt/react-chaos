@@ -1,5 +1,6 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig, type Plugin } from 'vitest/config';
+import type { BrowserCommand } from 'vitest/node';
 import { formFuzzCommands } from './src/forms';
 
 // Resources for the image and settle tests: a healthy SVG, and a webfont
@@ -25,6 +26,31 @@ const slowResources: Plugin = {
         }, 600);
       } else next();
     });
+  },
+};
+
+// Forms tests only: catch native form posts before they reach the network.
+interface Route {
+  request(): { method(): string };
+  fulfill(response: { status: number; body: string }): Promise<void>;
+}
+interface Page {
+  route(url: string, handler: (route: Route) => Promise<void>): Promise<void>;
+}
+const posts = new WeakMap<object, string[]>();
+const pageOf = (context: object) => (context as { page: Page }).page;
+const interceptCommands: Record<string, BrowserCommand<[]>> = {
+  async armIntercept(context) {
+    const page = pageOf(context);
+    const seen: string[] = [];
+    posts.set(page, seen);
+    await page.route('**/__form_fuzz_intercept__*', (route) => {
+      seen.push(route.request().method());
+      return route.fulfill({ status: 200, body: 'intercepted' });
+    });
+  },
+  async interceptedRequests(context) {
+    return posts.get(pageOf(context)) ?? [];
   },
 };
 
@@ -72,7 +98,7 @@ export default defineConfig({
             headless: true,
             provider: playwright(),
             instances: [{ browser: 'chromium' }, { browser: 'firefox' }],
-            commands: formFuzzCommands,
+            commands: { ...formFuzzCommands, ...interceptCommands },
           },
         },
       },

@@ -3,11 +3,7 @@
 export { fuzzForm } from './forms/run';
 export { formatFormFuzz } from './forms/format';
 export { formFuzzCommands, pageDriver, vitestDriver } from './forms/drivers';
-export { CORPUS as formFuzzCorpus } from './forms/corpus';
-export type {
-  CorpusEntry as FormFuzzCorpusEntry,
-  FormFuzzSuspect,
-} from './forms/corpus';
+export type { FormFuzzSuspect } from './forms/corpus';
 export type { StandardSchemaV1 } from './forms/standard';
 export type {
   FormFuzzCase,

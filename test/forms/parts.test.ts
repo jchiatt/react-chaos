@@ -55,7 +55,7 @@ describe('the corpus', () => {
     expect(byTag['maxlength-overflow']!.input).toHaveLength(12);
     expect(byTag['maxlength-zwj']!.input.startsWith('Annab')).toBe(true);
     expect(byTag['max-length']!.exact).toBe(true);
-    expect(byTag['newline-paste']!.entry).toBe('paste');
+    expect(byTag['newline-insert']!.entry).toBe('insert');
     expect(byTag['quotes']!.entry).toBe('type');
   });
 
@@ -64,6 +64,29 @@ describe('the corpus', () => {
     expect(tags).not.toContain('max-length');
     expect(tags).not.toContain('maxlength-zwj');
     expect(tags).toContain('zwj-family');
+  });
+
+  it('leaves out boundaries too long to build, and lists them', () => {
+    const omitted: string[] = [];
+    const cases = casesFor(
+      'name',
+      field({
+        limits: {
+          required: true,
+          maxLength: Number.MAX_SAFE_INTEGER,
+          maxlengthAttribute: 524_288,
+        },
+      }),
+      omitted,
+    );
+    expect(omitted.sort()).toEqual([
+      'name/max-graphemes',
+      'name/max-length',
+      'name/max-length+1',
+      'name/maxlength-overflow',
+      'name/maxlength-zwj',
+    ]);
+    expect(cases.some((c) => c.tag === 'empty')).toBe(true);
   });
 
   it('gives number fields the number corpus, with limits', () => {
@@ -204,7 +227,7 @@ describe('fuzzForm', () => {
         driver: {
           name: 'x',
           type: async () => {},
-          paste: async () => {},
+          insert: async () => {},
           fill: async () => {},
           press: async () => {},
           click: async () => {},
@@ -237,6 +260,7 @@ describe('formatFormFuzz', () => {
     ui: {
       invalid: false,
       ariaInvalid: false,
+      disabled: false,
       nativeInvalid: false,
       announced: false,
       submitted: true,

@@ -1,6 +1,6 @@
 import { hash } from '../shouldFail';
-import { classify, same, show } from './classify';
-import { casesFor, type PlannedCase } from './corpus';
+import { classify, same, show, type PayloadMismatch } from './classify';
+import { casesFor, LONGEST_BOUNDARY, type PlannedCase } from './corpus';
 import {
   findElement,
   groupFor,
@@ -33,7 +33,6 @@ interface Reached {
   maxlength?: number;
   selector?: string;
   emptyRejected: boolean;
-  payload: 'parsed' | 'raw';
 }
 
 /** What the form showed at the baseline, to tell new error text from old. */
@@ -45,6 +44,61 @@ interface Baseline {
 }
 
 class Problem extends Error {}
+
+function firstLine(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).split(
+    '\n',
+  )[0]!;
+}
+
+let runs = 0;
+
+/**
+ * Keeps every native form submission on the page for the whole run: a form
+ * with an `action` must never POST or navigate because it was fuzzed. Each
+ * submit event's default is prevented before any app listener runs, and the
+ * guard records whether the app prevented it too. `form.submit()`, which
+ * fires no event, is stubbed the same way.
+ */
+function guardNativeSubmits() {
+  const native: string[] = [];
+  const describe = (form: HTMLFormElement) =>
+    `${(form.getAttribute('method') ?? 'get').toUpperCase()} to ${form.getAttribute('action') ?? 'the page itself'}`;
+  const onSubmit = (event: Event) => {
+    const prevent = event.preventDefault.bind(event);
+    let handled = false;
+    Object.defineProperty(event, 'preventDefault', {
+      configurable: true,
+      value: () => {
+        handled = true;
+        prevent();
+      },
+    });
+    prevent();
+    // After every listener has run, including React's at the root.
+    const form = event.target as HTMLFormElement;
+    setTimeout(() => {
+      if (!handled) native.push(describe(form));
+    });
+  };
+  window.addEventListener('submit', onSubmit, true);
+  const proto = HTMLFormElement.prototype;
+  const submit = Object.getOwnPropertyDescriptor(proto, 'submit')!;
+  Object.defineProperty(proto, 'submit', {
+    configurable: true,
+    writable: true,
+    value(this: HTMLFormElement) {
+      native.push(`${describe(this)} through form.submit()`);
+    },
+  });
+  return {
+    native,
+    release() {
+      window.removeEventListener('submit', onSubmit, true);
+      Object.defineProperty(proto, 'submit', submit);
+    },
+  };
+}
 
 function defaultSettle(): Promise<void> {
   return new Promise((resolve) => {
@@ -140,6 +194,23 @@ export async function fuzzForm(
     );
   }
 
+  const run = String(++runs);
+  const guard = guardNativeSubmits();
+  try {
+    return await fuzz(options, run, guard.native);
+  } finally {
+    guard.release();
+    for (const el of document.querySelectorAll(`[${ATTRIBUTE}^="${run}:"]`)) {
+      el.removeAttribute(ATTRIBUTE);
+    }
+  }
+}
+
+async function fuzz(
+  options: FormFuzzOptions,
+  run: string,
+  nativeSubmits: string[],
+): Promise<FormFuzzReport> {
   const { driver, seed, schema } = options;
   const settle = options.settle ?? defaultSettle;
   const ignore = new Set(options.ignore ?? []);
@@ -180,9 +251,9 @@ export async function fuzzForm(
         throw new Problem(
           `After reset, the form has no input for "${field.name}".`,
         );
-      el.setAttribute(ATTRIBUTE, field.name);
+      el.setAttribute(ATTRIBUTE, `${run}:${field.name}`);
     }
-    submitButton(form).setAttribute(ATTRIBUTE, ' submit');
+    submitButton(form).setAttribute(ATTRIBUTE, `${run}: submit`);
     return form;
   };
 
@@ -200,8 +271,9 @@ export async function fuzzForm(
     return button;
   };
 
+  // Scoped to this run, so two forms fuzzed on one page never share a selector.
   const selector = (name: string) =>
-    `[${ATTRIBUTE}="${name.replace(/["\\]/g, '\\$&')}"]`;
+    `[${ATTRIBUTE}="${`${run}:${name}`.replace(/["\\]/g, '\\$&')}"]`;
   const SUBMIT = selector(' submit');
 
   const element = (form: HTMLFormElement, field: Reached) =>
@@ -227,7 +299,9 @@ export async function fuzzForm(
     form: HTMLFormElement,
     name: string,
     value: string | undefined,
-  ): Promise<FormFuzzVerdict & { value?: unknown }> => {
+  ): Promise<
+    FormFuzzVerdict & { value?: unknown; values: Record<string, unknown> }
+  > => {
     const values: Record<string, unknown> = { ...options.valid };
     for (const field of reached)
       values[field.name] = element(form, field).value;
@@ -237,12 +311,24 @@ export async function fuzzForm(
     );
     if (!result.issues) {
       const parsed = result.value as Record<string, unknown> | undefined;
-      return { ok: true, output: parsed?.[name], issues: [], value: parsed };
+      return {
+        ok: true,
+        output: parsed?.[name],
+        issues: [],
+        value: parsed,
+        values,
+      };
     }
-    const issues = result.issues.filter((issue) => issueKey(issue) === name);
+    // The whole form's verdict: an issue on the form itself, or one filed
+    // under another field, still refuses it. Paths only say where.
+    const named = result.issues
+      .map(issueKey)
+      .filter((key): key is string => typeof key === 'string');
     return {
-      ok: issues.length === 0,
-      issues: issues.map((issue) => issue.message),
+      ok: false,
+      issues: result.issues.map((issue) => issue.message),
+      fields: [...new Set(named)],
+      values,
     };
   };
 
@@ -298,21 +384,26 @@ export async function fuzzForm(
       maxlength: field.limits.maxlengthAttribute,
       selector: options.fields?.[name],
       emptyRejected: false,
-      payload: 'parsed',
     });
   }
   if (!reached.length)
     problems.push('No field in the schema has an input form fuzz can drive.');
 
   // Plan the cases.
+  const omitted: string[] = [];
   const planned = reached.flatMap((field) => {
     const f = fields.find((x) => x.name === field.name)!;
-    return casesFor(field.name, {
-      limits: f.limits,
-      type: field.type,
-      group: field.group,
-    });
+    return casesFor(
+      field.name,
+      { limits: f.limits, type: field.type, group: field.group },
+      omitted,
+    );
   });
+  if (omitted.length) {
+    notes.push(
+      `Left out boundary cases longer than ${LONGEST_BOUNDARY.toLocaleString('en')} characters, the most form fuzz builds: ${omitted.join(', ')}.`,
+    );
+  }
   let plan = planned;
   if (options.only) {
     const known = new Set(planned.map((c) => c.id));
@@ -392,10 +483,23 @@ export async function fuzzForm(
     const linked = new Map(
       reached.map((field) => [field.name, linkedLines(element(form, field))]),
     );
+    if (submitButton(form).matches(':disabled')) {
+      problems.push(
+        'The submit button is disabled at the baseline `valid`, so the form cannot submit it.',
+      );
+      return emptyBaseline();
+    }
     const sentBefore = options.sent();
+    const nativeBefore = nativeSubmits.length;
     await driver.click(SUBMIT);
     await settle();
     const payload = options.sent();
+    if (nativeSubmits.length > nativeBefore) {
+      problems.push(
+        `The form submitted natively (${nativeSubmits[nativeBefore]}), and form fuzz blocked it: no request left the page. Handle the submit in JavaScript, prevent its default, and return the payload from \`sent\`.`,
+      );
+      return emptyBaseline();
+    }
     if (Object.is(payload, sentBefore)) {
       const shown = lines(form).filter((line) => !before.has(line));
       problems.push(
@@ -410,22 +514,41 @@ export async function fuzzForm(
       );
       return emptyBaseline();
     }
+    // The payload contract is fixed by the options, never guessed from the baseline.
+    for (const m of mismatches(payload, contract(check.values, parsed))) {
+      problems.push(
+        `At the baseline the form submitted ${show(m.sent)} for "${m.key}", but the ${options.payload === 'raw' ? "form's text" : "schema's output"} is ${show(m.expected)}. Make \`sent\` return what the form submitted${options.payload === 'raw' ? '' : ", or pass `payload: 'raw'` if it submits the text as typed"}.`,
+      );
+    }
     for (const field of reached) {
-      const value = (payload as Record<string, unknown>)[field.name];
-      const text = String(options.valid[field.name]);
-      if (same(value, parsed[field.name])) field.payload = 'parsed';
-      else if (value === text) field.payload = 'raw';
-      else {
-        problems.push(
-          `The baseline payload has ${show(value)} for "${field.name}", which is neither the field's text ${show(text)} nor the schema's value ${show(parsed[field.name])}. Make \`sent\` return the values the form submitted.`,
-        );
-      }
       field.emptyRejected = !(await verdict(form, field.name, '')).ok;
     }
     const success = new Set(
       form.isConnected ? lines(form).filter((line) => !before.has(line)) : [],
     );
     return { lines: before, linked, success };
+  }
+
+  /** What the payload should hold: the schema's output, or the form's text. */
+  function contract(
+    values: Record<string, unknown>,
+    parsed: Record<string, unknown> | undefined,
+  ): Record<string, unknown> | undefined {
+    return options.payload === 'raw' ? values : parsed;
+  }
+
+  /** Every key of the contract the payload gets wrong, not only the edited field. */
+  function mismatches(
+    payload: unknown,
+    expected: Record<string, unknown> | undefined,
+  ): PayloadMismatch[] {
+    if (!expected) return [];
+    const sent = (
+      typeof payload === 'object' && payload !== null ? payload : {}
+    ) as Record<string, unknown>;
+    return Object.keys(expected)
+      .filter((key) => !ignore.has(key) && !same(sent[key], expected[key]))
+      .map((key) => ({ key, sent: sent[key], expected: expected[key] }));
   }
 
   function emptyBaseline(): Baseline {
@@ -520,60 +643,90 @@ export async function fuzzForm(
     };
     const form = await fillBaseline(await prepare(), field.name);
     const el = element(form, field);
+    const target = selector(field.name);
     let dom = el.value;
     let entryError: unknown;
+    const nativeBefore = nativeSubmits.length;
     window.addEventListener('error', onError, true);
     window.addEventListener('unhandledrejection', onError, true);
     try {
-      const target = selector(field.name);
-      if (input !== '') {
-        if (planned.entry === 'fill') await driver.fill(target, input);
-        else if (planned.entry === 'paste') await driver.paste(target, input);
-        else await driver.type(target, input);
+      try {
+        if (input !== '') {
+          if (planned.entry === 'fill') await driver.fill(target, input);
+          else if (planned.entry === 'insert')
+            await driver.insert(target, input);
+          else await driver.type(target, input);
+        }
+        if (el.isConnected) {
+          await driver.press(target, 'Tab');
+          await settle();
+        }
+        // Read after leaving the field: an app that reformats on blur rewrites too.
+        dom = el.value;
+      } catch (error) {
+        entryError = error;
       }
-      if (el.isConnected) {
-        await driver.press(target, 'Tab');
-        await settle();
+      // A form that crashed mid-entry leaves the driver nothing to type into.
+      if (entryError !== undefined && el.isConnected && !errors.length) {
+        return skipped(
+          base,
+          `the driver could not enter it: ${firstLine(entryError)}`,
+        );
       }
-      // Read after leaving the field: an app that reformats on blur rewrites too.
-      dom = el.value;
-    } catch (error) {
-      entryError = error;
-    }
-    // A form that crashed mid-entry leaves the driver nothing to type into.
-    if (entryError !== undefined && el.isConnected && !errors.length) {
-      window.removeEventListener('error', onError, true);
-      window.removeEventListener('unhandledrejection', onError, true);
-      const message =
-        entryError instanceof Error ? entryError.message : String(entryError);
-      return skipped(
-        base,
-        `the driver could not enter it: ${message.split('\n')[0]}`,
-      );
-    }
-    try {
+
       const schemaDom = await verdict(form, field.name, undefined);
       const schemaInput = await verdict(form, field.name, input);
-      const afterBlur = readUi(form, el, field.name);
+      // The field itself, and any field the schema's issues name, such as a
+      // confirmation field a refinement files its issue under.
+      const targets = [
+        field,
+        ...(schemaDom.fields ?? [])
+          .map((name) => reached.find((f) => f.name === name))
+          .filter((f): f is Reached => f !== undefined && f !== field),
+      ].map((f) => ({ name: f.name, el: element(form, f) }));
+      const afterBlur = readUi(form, targets);
       const sentBefore = options.sent();
-      if (el.isConnected) await driver.click(SUBMIT);
+      const button = el.isConnected
+        ? form.querySelector<HTMLElement>(SUBMIT)
+        : null;
+      // A disabled submit button is the form refusing: there is nothing to click.
+      const disabled = button?.matches(':disabled') ?? false;
+      if (button && !disabled) {
+        try {
+          await driver.click(SUBMIT);
+        } catch (error) {
+          if (form.isConnected && el.isConnected && !errors.length) {
+            return skipped(
+              base,
+              `the driver could not submit: ${firstLine(error)}`,
+            );
+          }
+        }
+      }
       await settle();
+      if (nativeSubmits.length > nativeBefore) {
+        problems.push(
+          `${planned.id}: the form submitted natively (${nativeSubmits[nativeBefore]}), and form fuzz blocked it.`,
+        );
+        return skipped(
+          base,
+          'the form submitted natively; form fuzz blocked it',
+        );
+      }
       const payload = options.sent();
       const submitted = !Object.is(payload, sentBefore);
-      const afterSubmit = readUi(form, el, field.name);
+      const afterSubmit = readUi(form, targets);
       if (afterSubmit.nativeInvalid && el.isConnected) {
         // Firefox hides its validation bubble only when the field turns valid. Left
         // open over a remounted form, it swallows every later click.
-        await driver.fill(
-          selector(field.name),
-          String(options.valid[field.name]),
-        );
+        await driver.fill(target, String(options.valid[field.name]));
         await settle();
       }
       const message = afterSubmit.message ?? afterBlur.message;
       const ui: FormFuzzUi = {
         ariaInvalid: afterBlur.ariaInvalid || afterSubmit.ariaInvalid,
         nativeInvalid: afterSubmit.nativeInvalid,
+        disabled,
         announced: afterSubmit.message
           ? afterSubmit.announced
           : afterBlur.announced,
@@ -581,15 +734,12 @@ export async function fuzzForm(
         invalid: false,
         ...(message === undefined ? {} : { message }),
       };
-      ui.invalid =
-        ui.ariaInvalid ||
-        ui.nativeInvalid ||
-        message !== undefined ||
-        !submitted;
-      let crash = errors.length ? `the form threw ${errors[0]}` : undefined;
+      // Only explicit marks count as invalid: other new text may be a thank-you.
+      ui.invalid = ui.ariaInvalid || ui.nativeInvalid || disabled || !submitted;
+      let crash = errors.length ? `threw ${errors[0]}` : undefined;
       if (!crash && !submitted && (!form.isConnected || !el.isConnected)) {
         crash =
-          'the form left the page without submitting, as when an error boundary replaces it';
+          'left the page without submitting, as when an error boundary replaces it';
       }
       const sent = submitted
         ? (payload as Record<string, unknown> | undefined)?.[field.name]
@@ -608,8 +758,16 @@ export async function fuzzForm(
         tag: planned.tag,
         schema: { input: plain(schemaInput), dom: plain(schemaDom) },
         ui,
-        sent,
-        payload: field.payload,
+        mismatches:
+          submitted && schemaDom.ok
+            ? mismatches(
+                payload,
+                contract(
+                  schemaDom.values,
+                  schemaDom.value as Record<string, unknown>,
+                ),
+              )
+            : [],
         crash,
       });
       return {
@@ -625,39 +783,45 @@ export async function fuzzForm(
       window.removeEventListener('unhandledrejection', onError, true);
     }
 
-    function readUi(form: HTMLFormElement, el: HTMLInputElement, name: string) {
-      const connected = form.isConnected && el.isConnected;
-      const ariaInvalid =
-        connected &&
+    function readUi(
+      form: HTMLFormElement,
+      targets: { name: string; el: HTMLInputElement }[],
+    ) {
+      const shown = targets.filter(
+        (t) => form.isConnected && t.el?.isConnected,
+      );
+      const ariaInvalid = shown.some((t) =>
         ['true', 'grammar', 'spelling'].includes(
-          el.getAttribute('aria-invalid') ?? '',
-        );
-      const nativeInvalid = connected && !form.noValidate && !el.validity.valid;
-      const linkedBefore = baseline.linked.get(name) ?? new Set<string>();
-      const linked = connected
-        ? [...linkedLines(el)].filter((l) => !linkedBefore.has(l))
+          t.el.getAttribute('aria-invalid') ?? '',
+        ),
+      );
+      const nativeInvalid =
+        !form.noValidate && shown.some((t) => !t.el.validity.valid);
+      const old = (line: string) =>
+        baseline.lines.has(line) || baseline.success.has(line);
+      // Explicit messages first: linked to a field, or in a live region. They
+      // may quote the input ("Unknown name: …") and still be the error.
+      const linked = shown.flatMap((t) => {
+        const before = baseline.linked.get(t.name) ?? new Set<string>();
+        return [...linkedLines(t.el)].filter((l) => !before.has(l));
+      });
+      const live = form.isConnected
+        ? [...liveLines(form)].filter((line) => !old(line))
         : [];
-      const live = connected ? liveLines(form) : new Set<string>();
+      // Other new text only counts when it does not just echo the input,
+      // like a preview of the name being typed.
       const echo = (line: string) =>
         (dom.length > 1 && line.includes(dom)) ||
         (input.length > 1 && line.includes(input));
-      const fresh = connected
-        ? lines(form).filter(
-            (line) =>
-              !baseline.lines.has(line) &&
-              !baseline.success.has(line) &&
-              !echo(line),
-          )
+      const fresh = form.isConnected
+        ? lines(form).filter((line) => !old(line) && !echo(line))
         : [];
-      const message =
-        linked[0] ?? fresh.find((line) => live.has(line)) ?? fresh[0];
+      const message = linked[0] ?? live[0] ?? fresh[0];
       return {
         ariaInvalid,
         nativeInvalid,
         message,
-        announced:
-          message !== undefined &&
-          (linked.includes(message) || live.has(message)),
+        announced: linked.length > 0 || live.length > 0,
       };
     }
   }
@@ -678,6 +842,7 @@ export async function fuzzForm(
       ui: {
         invalid: false,
         ariaInvalid: false,
+        disabled: false,
         nativeInvalid: false,
         announced: false,
         submitted: false,

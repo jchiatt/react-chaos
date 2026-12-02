@@ -15,6 +15,7 @@ const sentUi = {
   invalid: false,
   ariaInvalid: false,
   nativeInvalid: false,
+  disabled: false,
   announced: false,
   submitted: true,
 };
@@ -33,8 +34,7 @@ function observe(over: Partial<Observation>): Observation {
     tag: 'tag',
     schema: { input: ok('x'), dom: ok('x') },
     ui: sentUi,
-    sent: 'x',
-    payload: 'parsed',
+    mismatches: [],
     ...over,
   };
 }
@@ -82,7 +82,6 @@ describe('classify', () => {
           input: '1,5',
           dom: '15',
           schema: { input: no(), dom: ok(15) },
-          sent: 15,
         }),
       );
       expect(judgement.rewrite).toBe('changed');
@@ -121,7 +120,6 @@ describe('classify', () => {
           input: '1.',
           dom: '1',
           schema: { input: ok(1), dom: ok(1) },
-          sent: 1,
         }),
       );
       expect(j).toMatchObject({ rewrite: 'same', findings: [] });
@@ -135,7 +133,6 @@ describe('classify', () => {
           dom: 'hi 👨‍',
           maxlength: 6,
           schema: { input: no('Too long'), dom: ok('hi 👨‍') },
-          sent: 'hi 👨‍',
         }),
       );
       expect(j.rewrite).toBe('truncated');
@@ -151,7 +148,6 @@ describe('classify', () => {
           dom: 'Annabe',
           maxlength: 6,
           schema: { input: ok('Annabelle'), dom: ok('Annabe') },
-          sent: 'Annabe',
         }),
       );
       expect(j.findings.map((f) => f.cause)).toEqual([
@@ -166,7 +162,6 @@ describe('classify', () => {
           dom: 'Annabe',
           maxlength: 6,
           schema: { input: no(), dom: ok('Annabe') },
-          sent: 'Annabe',
         }),
       );
       expect(j).toMatchObject({ rewrite: 'truncated', findings: [] });
@@ -179,7 +174,6 @@ describe('classify', () => {
           dom: 'Ann Le',
           maxlength: 6,
           schema: { input: ok('Ann\nLee'), dom: ok('Ann Le') },
-          sent: 'Ann Le',
         }),
       );
       expect(j.findings.map((f) => f.cause)).toEqual([
@@ -199,6 +193,9 @@ describe('classify', () => {
       expect(benignRewrite('١٢', '12', 'number')).toBe(true);
       expect(benignRewrite('  Ann  ', 'Ann', 'text')).toBe(false);
       expect(benignRewrite('a\nb', 'a b', 'textarea')).toBe(false);
+      // A password is a secret: no rewrite keeps its meaning.
+      expect(benignRewrite('pass\nword', 'pass word', 'password')).toBe(false);
+      expect(benignRewrite('pass\nword', 'password', 'password')).toBe(false);
       expect(benignRewrite('1,5', '15', 'number')).toBe(false);
     });
   });
@@ -269,48 +266,109 @@ describe('classify', () => {
   });
 
   describe('payload-mismatch', () => {
-    it('flags an untrimmed payload when the schema trims', () => {
-      expect(
-        kinds({
+    it('flags a payload key that differs from the contract', () => {
+      const j = classify(
+        observe({
           input: '  Ann  ',
           dom: '  Ann  ',
           schema: { input: ok('Ann'), dom: ok('Ann') },
-          sent: '  Ann  ',
+          mismatches: [{ key: 'field', sent: '  Ann  ', expected: 'Ann' }],
         }),
-      ).toEqual(['payload-mismatch']);
+      );
+      expect(j.findings).toEqual([
+        expect.objectContaining({
+          kind: 'payload-mismatch',
+          cause: "field: the payload differs from the schema's value",
+          message:
+            'the form submitted "  Ann  " for "field", but the contract says "Ann"',
+        }),
+      ]);
     });
-    it('compares a raw payload with the field text', () => {
+    it('names a sibling key the edit corrupted', () => {
+      const j = classify(
+        observe({
+          mismatches: [{ key: 'y', sent: 'CORRUPTED', expected: 'ok' }],
+        }),
+      );
+      expect(j.findings[0]!.cause).toBe(
+        'field: editing it changes "y" in the payload',
+      );
+    });
+    it('does not compare a payload the form never sent', () => {
       expect(
         kinds({
-          input: '5',
-          dom: '5',
-          schema: { input: ok(5), dom: ok(5) },
-          sent: '5',
-          payload: 'raw',
+          ui: blocked,
+          schema: { input: no(), dom: no() },
+          mismatches: [{ key: 'field', sent: 1, expected: 2 }],
         }),
-      ).toEqual([]);
-      expect(
-        kinds({
-          input: '5',
-          dom: '5',
-          schema: { input: ok(5), dom: ok(5) },
-          sent: '6',
-          payload: 'raw',
-        }),
-      ).toEqual(['payload-mismatch']);
+      ).not.toContain('payload-mismatch');
     });
+  });
+
+  it('flags a valid value the form marks aria-invalid, even when it submits', () => {
+    const j = classify(
+      observe({
+        ui: {
+          ...sentUi,
+          ariaInvalid: true,
+          invalid: true,
+          message: 'Invalid name',
+          announced: true,
+        },
+      }),
+    );
+    expect(j.findings).toEqual([
+      expect.objectContaining({
+        kind: 'ui-rejects-valid',
+        message:
+          'the schema accepts "x" as "x", but the form submitted it but marked the field aria-invalid, saying "Invalid name"',
+      }),
+    ]);
+  });
+
+  it('treats a disabled submit with a linked error as an announced refusal', () => {
+    const ui = {
+      ...blocked,
+      disabled: true,
+      ariaInvalid: true,
+      message: 'Required',
+      announced: true,
+    };
+    expect(kinds({ schema: { input: no(), dom: no() }, ui })).toEqual([]);
+    expect(
+      kinds({
+        schema: { input: no(), dom: no() },
+        ui: { ...blocked, disabled: true },
+      }),
+    ).toEqual(['unannounced-error']);
+    expect(kinds({ ui: { ...blocked, disabled: true } })).toEqual([
+      'ui-rejects-valid',
+    ]);
   });
 
   it('reports a crash and nothing else', () => {
     const j = classify(
-      observe({ crash: 'the form threw TypeError: boom', ui: blocked }),
+      observe({ crash: 'threw TypeError: boom', ui: blocked }),
     );
     expect(j.findings).toEqual([
       expect.objectContaining({
         kind: 'crash',
-        cause: 'field: the form crashes (the form threw TypeError)',
+        cause: 'field: the form crashes (TypeError: boom)',
+        message: 'the form threw TypeError: boom',
       }),
     ]);
+  });
+
+  it('fingerprints a crash by its error, without the input it quotes', () => {
+    const cause = (crash: string, input: string) =>
+      classify(observe({ crash, input, dom: input, ui: blocked })).findings[0]!
+        .cause;
+    expect(cause("threw TypeError: bad name O'Brien", "O'Brien")).toBe(
+      cause('threw TypeError: bad name Zoë', 'Zoë'),
+    );
+    expect(cause('threw TypeError: one', 'a')).not.toBe(
+      cause('threw TypeError: two', 'a'),
+    );
   });
 
   describe('suspect-accept', () => {
@@ -321,7 +379,6 @@ describe('classify', () => {
           dom: '​',
           suspect: 'blank',
           schema: { input: ok('​'), dom: ok('​') },
-          sent: '​',
         }),
       );
       expect(j.findings).toEqual([
@@ -337,7 +394,6 @@ describe('classify', () => {
             suspect: 'script-url',
             allowed,
             schema: { input: ok('javascript:x'), dom: ok('javascript:x') },
-            sent: 'javascript:x',
           }),
         );
         expect(j).toMatchObject({ outcome: 'waived', findings: [] });

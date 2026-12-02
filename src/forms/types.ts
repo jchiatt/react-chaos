@@ -17,11 +17,12 @@ export type FormFuzzGroup =
   'text' | 'email' | 'url' | 'tel' | 'number' | 'date';
 
 /**
- * How a case enters its input. `type` presses one key per character, `paste`
- * inserts the whole text at once the way a paste or an IME does, and `fill`
- * sets the value the way a date picker does.
+ * How a case enters its input. `type` presses one key per character;
+ * `insert` inserts the whole text at once, the way an IME commits text (it
+ * fires no paste event and sets no clipboard data, so `onPaste` handlers are
+ * not exercised); `fill` sets the value the way a date picker does.
  */
-export type FormFuzzEntry = 'type' | 'paste' | 'fill';
+export type FormFuzzEntry = 'type' | 'insert' | 'fill';
 
 /** A kind of disagreement between the schema, the form and the payload. */
 export type FormFuzzFindingKind =
@@ -50,8 +51,8 @@ export interface FormFuzzDriver {
   readonly name: string;
   /** Focus the element and type `text` one key per character. */
   type(selector: string, text: string): Promise<void>;
-  /** Focus the element and insert `text` at once, as a paste does. */
-  paste(selector: string, text: string): Promise<void>;
+  /** Focus the element and insert `text` at once, with no paste event. */
+  insert(selector: string, text: string): Promise<void>;
   /** Replace the element's value with `text`, as a picker or autofill does. `''` clears it. */
   fill(selector: string, text: string): Promise<void>;
   /** Optional: fill several elements in one go, which saves round trips. */
@@ -98,7 +99,7 @@ export interface FormFuzzOptions {
   budget?: number | undefined;
   /** Run only these case ids, such as `['tip/locale-comma']`. */
   only?: readonly string[] | undefined;
-  /** Fields to skip: not fuzzed, and not reported as unreached. */
+  /** Fields to skip: not fuzzed, not reported as unreached, and left out of the payload check. */
   ignore?: readonly string[] | undefined;
   /** CSS selectors, inside the form, for fields whose input has no matching `name`. */
   fields?: Record<string, string> | undefined;
@@ -114,6 +115,12 @@ export interface FormFuzzOptions {
    * converts them before validating. Default: the values as they are.
    */
   input?: ((values: Record<string, unknown>) => unknown) | undefined;
+  /**
+   * What the payload should hold: `parsed`, the schema's output (default),
+   * or `raw`, the form's text values. Every key is compared, not only the
+   * field a case changed.
+   */
+  payload?: 'parsed' | 'raw' | undefined;
   /** Waits for the form to react after each action. Default: two animation frames. */
   settle?: (() => Promise<void>) | undefined;
   /**
@@ -130,18 +137,24 @@ export interface FormFuzzOptions {
 
 /** What the schema made of one value. */
 export interface FormFuzzVerdict {
+  /** The schema accepted the whole form. */
   ok: boolean;
   /** The parsed field value, when `ok`. */
   output?: unknown;
-  /** The messages of the field's issues, when not `ok`. */
+  /** Every issue's message, when not `ok`, whichever field it names. */
   issues: string[];
+  /** The fields the issues name; none for an issue on the whole form. */
+  fields?: string[];
 }
 
 /** What the form showed after one case. */
 export interface FormFuzzUi {
-  /** The form refused the value: `aria-invalid`, browser validation, an error message or a blocked submit. */
+  /** The form refused the value: `aria-invalid`, browser validation, a disabled or blocked submit. */
   invalid: boolean;
+  /** `aria-invalid="true"` on the field, or on a field the schema's issues name. */
   ariaInvalid: boolean;
+  /** The submit button was disabled, so form fuzz did not click it. */
+  disabled: boolean;
   /** The browser's own constraint validation failed, and the form uses it. */
   nativeInvalid: boolean;
   /** Error text that appeared, if any. */

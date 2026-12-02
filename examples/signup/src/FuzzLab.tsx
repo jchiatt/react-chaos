@@ -30,9 +30,9 @@ function slow(driver: FormFuzzDriver, ms: number): FormFuzzDriver {
         await wait();
       }
     },
-    async paste(selector, text) {
+    async insert(selector, text) {
       await wait();
-      await driver.paste(selector, text);
+      await driver.insert(selector, text);
       await wait();
     },
   };

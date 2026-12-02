@@ -31,8 +31,11 @@ export interface CorpusField {
 export interface CorpusEntry {
   tag: string;
   groups: readonly FormFuzzGroup[];
-  /** The input, or a function of the field; `undefined` skips the field. */
-  input: string | ((field: CorpusField) => string | undefined);
+  /**
+   * The input, or a function of the field: `undefined` when the entry does
+   * not apply, `null` when it would be longer than form fuzz builds.
+   */
+  input: string | ((field: CorpusField) => string | null | undefined);
   entry?: FormFuzzEntry;
   suspect?: FormFuzzSuspect;
   /** The input's exact length or shape is the point: do not shrink it. */
@@ -44,8 +47,15 @@ const TEXT: FormFuzzGroup[] = ['text', 'email', 'url', 'tel'];
 const FAMILY = '👨‍👩‍👧‍👦';
 const NAME = 'Annabelle Okonkwo-Lindqvist de la Cruz y Montenegro ';
 
-/** `length` UTF-16 units of a realistic name, repeated as needed. */
-function letters(length: number): string {
+/**
+ * The longest boundary input form fuzz builds, in UTF-16 units. A schema or
+ * input limit past it leaves its boundary cases out, with a note.
+ */
+export const LONGEST_BOUNDARY = 10_000;
+
+/** `length` UTF-16 units of a realistic name, or `null` past the longest boundary. */
+function letters(length: number): string | null {
+  if (length > LONGEST_BOUNDARY) return null;
   return NAME.repeat(Math.ceil(length / NAME.length) + 1)
     .slice(0, length)
     .replace(/ $/, 'x');
@@ -72,7 +82,7 @@ export const CORPUS: readonly CorpusEntry[] = [
     tag: 'spaces',
     groups: TEXT,
     input: '   ',
-    entry: 'paste',
+    entry: 'insert',
     suspect: 'blank',
     about: 'Only spaces: passes `.min(1)` unless the schema trims.',
   },
@@ -80,7 +90,7 @@ export const CORPUS: readonly CorpusEntry[] = [
     tag: 'zero-width',
     groups: TEXT,
     input: '​',
-    entry: 'paste',
+    entry: 'insert',
     suspect: 'blank',
     about: 'A zero-width space: invisible, and one character long.',
   },
@@ -88,7 +98,7 @@ export const CORPUS: readonly CorpusEntry[] = [
     tag: 'nbsp',
     groups: TEXT,
     input: '  ',
-    entry: 'paste',
+    entry: 'insert',
     suspect: 'blank',
     about: 'Non-breaking spaces, which some trims miss.',
   },
@@ -96,9 +106,9 @@ export const CORPUS: readonly CorpusEntry[] = [
     tag: 'tab',
     groups: TEXT,
     input: '\t',
-    entry: 'paste',
+    entry: 'insert',
     suspect: 'blank',
-    about: 'A pasted tab.',
+    about: 'A tab inserted as text.',
   },
   {
     tag: 'padded',
@@ -113,11 +123,12 @@ export const CORPUS: readonly CorpusEntry[] = [
       'Leading and trailing spaces: does the payload match what the schema trims?',
   },
   {
-    tag: 'newline-paste',
+    tag: 'newline-insert',
     groups: ['text'],
     input: 'Ann\nLee',
-    entry: 'paste',
-    about: 'A pasted line break: single-line inputs rewrite it without a word.',
+    entry: 'insert',
+    about:
+      'A line break inserted with the text: single-line inputs rewrite it without a word.',
   },
 
   // Unicode.
@@ -193,14 +204,14 @@ export const CORPUS: readonly CorpusEntry[] = [
     tag: 'long-10k',
     groups: ['text'],
     input: () => 'a'.repeat(10_000),
-    entry: 'paste',
+    entry: 'insert',
     about: 'Ten thousand characters.',
   },
   {
     tag: 'long-1m',
     groups: ['text'],
     input: () => 'a'.repeat(1_000_000),
-    entry: 'paste',
+    entry: 'insert',
     exact: true,
     about: 'A million characters.',
   },
@@ -241,7 +252,12 @@ export const CORPUS: readonly CorpusEntry[] = [
   {
     tag: 'max-graphemes',
     groups: ['text'],
-    input: (f) => (maxLength(f) ? '🏺'.repeat(maxLength(f)!) : undefined),
+    input: (f) =>
+      !maxLength(f)
+        ? undefined
+        : maxLength(f)! * 2 > LONGEST_BOUNDARY
+          ? null
+          : '🏺'.repeat(maxLength(f)!),
     exact: true,
     about:
       'As many emoji as the maximum allows characters: twice as many UTF-16 units.',
@@ -256,12 +272,15 @@ export const CORPUS: readonly CorpusEntry[] = [
   {
     tag: 'maxlength-zwj',
     groups: ['text'],
-    input: (f) =>
-      attr(f) && attr(f)! > 3 ? letters(attr(f)! - 3) + FAMILY : undefined,
-    entry: 'paste',
+    input: (f) => {
+      if (!attr(f) || attr(f)! <= 3) return undefined;
+      const start = letters(attr(f)! - 3);
+      return start === null ? null : start + FAMILY;
+    },
+    entry: 'insert',
     exact: true,
     about:
-      "A family emoji pasted across the input's maxlength, which cuts it mid-character.",
+      "A family emoji inserted across the input's maxlength, which cuts it mid-character.",
   },
 
   // Email.
@@ -430,7 +449,7 @@ export const CORPUS: readonly CorpusEntry[] = [
     tag: 'blank-number',
     groups: ['number'],
     input: '   ',
-    entry: 'paste',
+    entry: 'insert',
     suspect: 'empty-number',
     about: 'Only spaces: `Number("   ")` is 0.',
   },
@@ -651,14 +670,25 @@ export interface PlannedCase {
   about: string;
 }
 
-/** Every case the corpus has for one field, before seeding and budget. */
-export function casesFor(name: string, field: CorpusField): PlannedCase[] {
+/**
+ * Every case the corpus has for one field, before seeding and budget. Ids of
+ * boundary cases too long to build go into `omitted`.
+ */
+export function casesFor(
+  name: string,
+  field: CorpusField,
+  omitted: string[] = [],
+): PlannedCase[] {
   const cases: PlannedCase[] = [];
   for (const entry of CORPUS) {
     if (!entry.groups.includes(field.group)) continue;
     const input =
       typeof entry.input === 'function' ? entry.input(field) : entry.input;
     if (input === undefined) continue;
+    if (input === null) {
+      omitted.push(`${name}/${entry.tag}`);
+      continue;
+    }
     cases.push({
       id: `${name}/${entry.tag}`,
       field: name,

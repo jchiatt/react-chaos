@@ -357,7 +357,7 @@ describe('finding kinds, end to end', () => {
       expect.objectContaining({
         kind: 'payload-mismatch',
         message:
-          'the form submitted "  Ann Lee  ", but the schema parses "  Ann Lee  " as "Ann Lee"',
+          'the form submitted "  Ann Lee  " for "name", but the contract says "Ann Lee"',
       }),
     ]);
   });

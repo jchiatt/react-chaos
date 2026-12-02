@@ -27,12 +27,17 @@ export interface Observation {
   tag: string;
   schema: { input: FormFuzzVerdict; dom: FormFuzzVerdict };
   ui: FormFuzzUi;
-  /** The field's value in the payload, when the form submitted. */
-  sent?: unknown;
-  /** What the payload holds: the schema's parsed value, or the field's text. */
-  payload: 'parsed' | 'raw';
+  /** Payload keys that differ from the contract, when the form submitted. */
+  mismatches: PayloadMismatch[];
   /** A thrown error or an unmount, if the form crashed. */
   crash?: string;
+}
+
+/** One payload key that differs from what the contract says it should hold. */
+export interface PayloadMismatch {
+  key: string;
+  sent: unknown;
+  expected: unknown;
 }
 
 export type Judgement = Pick<
@@ -147,7 +152,9 @@ export function benignRewrite(
 /** Every value the browser's meaning-keeping clean-up could turn `input` into. */
 function benignForms(input: string, type: FormFuzzInputType): Set<string> {
   const forms = new Set<string>();
-  if (type === 'textarea') return forms;
+  // A textarea keeps line breaks, and a password is a secret whose every
+  // character matters: no rewrite of either keeps its meaning.
+  if (type === 'textarea' || type === 'password') return forms;
   // Firefox reads Arabic-Indic and full-width digits as the digits they are.
   if (type === 'number') forms.add(asciiDigits(input));
   for (const form of [
@@ -205,6 +212,18 @@ export function isSuspect(
   }
 }
 
+/**
+ * A crash's fingerprint for grouping and shrinking: its error name and
+ * message, with the case's own input taken out so one bug is one cause.
+ */
+function crashPrint(crash: string, o: Observation): string {
+  let print = crash.replace(/^threw /, '');
+  for (const value of [o.input, o.dom]) {
+    if (value.length > 1) print = print.split(value).join('…');
+  }
+  return print.length > 80 ? `${print.slice(0, 79)}…` : print;
+}
+
 const SUSPECT_TEXT: Record<FormFuzzSuspect, string> = {
   blank: 'a blank value in a field that refuses an empty one',
   'empty-number': 'a blank input as a number',
@@ -233,7 +252,11 @@ export function classify(o: Observation): Judgement {
     });
 
   if (o.crash) {
-    add('crash', `the form crashes (${o.crash.split(':')[0]})`, o.crash);
+    add(
+      'crash',
+      `the form crashes (${crashPrint(o.crash, o)})`,
+      `the form ${o.crash}`,
+    );
     return { rewrite: 'none', findings, waived, outcome: 'finding' };
   }
 
@@ -301,7 +324,9 @@ export function classify(o: Observation): Judgement {
       add(
         'unannounced-error',
         'the form refuses without saying why',
-        `the form blocked ${show(o.dom)} without any message or aria-invalid`,
+        ui.disabled
+          ? `the form disabled its submit button for ${show(o.dom)} without any message or aria-invalid`
+          : `the form blocked ${show(o.dom)} without any message or aria-invalid`,
       );
     } else if (!ui.nativeInvalid && !(ui.ariaInvalid && ui.announced)) {
       const missing = [
@@ -318,28 +343,40 @@ export function classify(o: Observation): Judgement {
       );
     }
   } else {
-    if (!ui.submitted) {
-      const how = ui.message
-        ? `showed "${ui.message}"`
-        : ui.ariaInvalid
-          ? 'marked the field aria-invalid'
-          : ui.nativeInvalid
-            ? "failed the browser's own validation"
-            : 'did not submit';
+    if (!ui.submitted || ui.ariaInvalid) {
+      // An explicit invalid mark is a refusal even when the submit went through.
+      const how = !ui.submitted
+        ? ui.message
+          ? `showed "${ui.message}"`
+          : ui.ariaInvalid
+            ? 'marked the field aria-invalid'
+            : ui.nativeInvalid
+              ? "failed the browser's own validation"
+              : ui.disabled
+                ? 'kept its submit button disabled'
+                : 'did not submit'
+        : `submitted it but marked the field aria-invalid` +
+          (ui.message ? `, saying "${ui.message}"` : '');
       add(
         'ui-rejects-valid',
         'the form refuses values the schema accepts',
         `the schema accepts ${show(o.dom)} as ${show(domVerdict.output)}, but the form ${how}`,
       );
-    } else {
-      const expected = o.payload === 'parsed' ? domVerdict.output : o.dom;
-      if (!same(o.sent, expected)) {
-        add(
-          'payload-mismatch',
-          "the payload differs from the schema's value",
-          `the form submitted ${show(o.sent)}, but the schema parses ${show(o.dom)} as ${show(domVerdict.output)}`,
-        );
-      }
+    }
+    if (ui.submitted && o.mismatches.length) {
+      const keys = o.mismatches.map((m) => m.key);
+      add(
+        'payload-mismatch',
+        keys.length === 1 && keys[0] === o.field
+          ? "the payload differs from the schema's value"
+          : `editing it changes ${keys.map((k) => `"${k}"`).join(', ')} in the payload`,
+        o.mismatches
+          .map(
+            (m) =>
+              `the form submitted ${show(m.sent)} for "${m.key}", but the contract says ${show(m.expected)}`,
+          )
+          .join('; '),
+      );
     }
     if (o.suspect && isSuspect(o.suspect, domVerdict, o.emptyRejected, o.dom)) {
       const finding: FormFuzzFinding = {

@@ -23,7 +23,8 @@ interface PlaywrightCommandContext {
 /**
  * Browser commands for Vitest Browser Mode with the Playwright provider. They
  * run in Node and drive the real browser: Playwright's keyboard types one key
- * per character (key events and all), and its `insertText` pastes. Register
+ * per character (key events and all), and its `insertText` inserts text at
+ * once, as an IME commits it (no paste event). Register
  * them in your Vitest config, then pass `vitestDriver(commands)` to
  * `fuzzForm`:
  *
@@ -46,7 +47,7 @@ export const formFuzzCommands = {
     await context.iframe.locator(selector).focus(wait);
     await context.page.keyboard.type(text);
   },
-  async formFuzzPaste(
+  async formFuzzInsert(
     context: PlaywrightCommandContext,
     selector: string,
     text: string,
@@ -109,7 +110,7 @@ export function vitestDriver(commands: object): FormFuzzDriver {
   return {
     name: 'playwright',
     type: (selector, text) => all.formFuzzType(selector, text),
-    paste: (selector, text) => all.formFuzzPaste(selector, text),
+    insert: (selector, text) => all.formFuzzInsert(selector, text),
     fill: (selector, text) => all.formFuzzFill(selector, text),
     fillAll: (entries) => all.formFuzzFillAll(entries),
     press: (selector, key) => all.formFuzzPress(selector, key),
@@ -152,7 +153,7 @@ export function pageDriver(): FormFuzzDriver {
       element(selector).focus();
       for (const char of text) insert(char);
     },
-    async paste(selector, text) {
+    async insert(selector, text) {
       element(selector).focus();
       if (text) insert(text);
     },
