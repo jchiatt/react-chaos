@@ -8,5 +8,9 @@ export {
   type WithChaosOptions,
 } from './chaos';
 export { ChaosError } from './ChaosError';
-export { readChaosSeedFromLocation } from './location';
+export {
+  readChaosFaultsFromLocation,
+  readChaosSeedFromLocation,
+} from './location';
 export { shouldFail, type ShouldFailInput } from './shouldFail';
+export { SteadyState, type SteadyStateProps } from './steadyState';

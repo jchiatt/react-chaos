@@ -1,0 +1,235 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { ChaosContext, ChaosError, type Sweep } from './context';
+
+/** One enclosing chaos site or steady region, outermost first. */
+export interface ScopeEntry {
+  kind: 'site' | 'region';
+  id: string;
+}
+
+export type Scope = readonly ScopeEntry[];
+
+export interface LiveSite {
+  id: string;
+  scope: Scope;
+}
+
+export interface LiveRegion {
+  id: string;
+  scope: Scope;
+  requires: readonly string[];
+  /** One per mounted region, kept while its scope or `requires` change. */
+  token: object;
+}
+
+/** The sites and regions around a component during a sweep. */
+const ScopeContext = createContext<Scope>([]);
+
+/**
+ * Collects what one mount of the app does. Sites and regions register from
+ * effects, so only committed UI counts; each registration lasts until its
+ * cleanup, so the recorder holds what is on screen now. Every registration,
+ * cleanup and fault attempt counts as a change, so the app is settled only
+ * once all of them stop.
+ */
+export class Recorder implements Sweep {
+  /** The one id made to fail, once injected. */
+  fault: string | undefined;
+  readonly sites = new Set<LiveSite>();
+  /** Mounted regions by token, each with its latest registration. */
+  readonly regions = new Map<object, LiveRegion>();
+  /** Scopes of fault instances that threw on screen and were then removed by a commit. */
+  readonly confirmed: Scope[] = [];
+  /**
+   * Errors no boundary in the app caught. `injected` when it is the fault
+   * the sweep injected: a targeted ChaosError with its id.
+   */
+  readonly escapes: Array<{
+    error: unknown;
+    afterFault: boolean;
+    injected: boolean;
+  }> = [];
+  /** Bumped on every change, so a wait can tell when the app has settled. */
+  version = 0;
+  /** First commit of each id, used only to print the report in tree order. */
+  readonly order = new Map<string, number>();
+  readonly Site = Site;
+  readonly Region = Region;
+  private readonly threw = new WeakSet<object>();
+  private readonly listeners = new Set<() => void>();
+
+  /**
+   * Fails `fault` from now on, so the sites on screen with its id re-render
+   * and throw. Returns false, injecting nothing, when no such site is on
+   * screen.
+   */
+  inject(fault: string): boolean {
+    if (![...this.sites].some((site) => site.id === fault)) return false;
+    this.fault = fault;
+    this.version++;
+    for (const listener of [...this.listeners]) listener();
+    return true;
+  }
+
+  useSite(id: string, enabled: boolean | undefined): boolean {
+    return useSite(this, id, enabled, useContext(ScopeContext));
+  }
+
+  readonly subscribe = (onChange: () => void) => {
+    this.listeners.add(onChange);
+    return () => {
+      this.listeners.delete(onChange);
+    };
+  };
+
+  site(id: string, scope: Scope, instance: object): () => void {
+    const site = { id, scope };
+    this.sites.add(site);
+    this.saw('site', id);
+    return () => {
+      this.sites.delete(site);
+      this.version++;
+      // This instance was on screen when the fault was injected, threw it,
+      // and a commit has now removed it: the fault reached the screen.
+      if (this.threw.has(instance)) this.confirmed.push(scope);
+    };
+  }
+
+  attempt(id: string, instance: object): void {
+    this.version++;
+    if (id === this.fault) this.threw.add(instance);
+  }
+
+  region(
+    id: string,
+    scope: Scope,
+    requires: readonly string[],
+    token: object,
+  ): () => void {
+    const region = { id, scope, requires, token };
+    this.regions.set(token, region);
+    this.saw('region', id);
+    return () => {
+      // A new scope or `requires` re-registers the same token right after;
+      // only unmounting leaves it out.
+      if (this.regions.get(token) === region) this.regions.delete(token);
+      this.version++;
+    };
+  }
+
+  escape(error: unknown): void {
+    this.escapes.push({
+      error,
+      afterFault: this.fault !== undefined,
+      injected:
+        error instanceof ChaosError &&
+        error.targeted &&
+        error.id === this.fault,
+    });
+    this.version++;
+  }
+
+  private saw(kind: string, id: string): void {
+    const key = `${kind}:${id}`;
+    if (!this.order.has(key)) this.order.set(key, this.order.size);
+    this.version++;
+  }
+}
+
+function useRecorder(): Recorder {
+  return useContext(ChaosContext).sweep as Recorder;
+}
+
+/**
+ * A site instance during a sweep: registered from an effect, so only a
+ * committed instance counts, and re-rendered when the sweep injects its id, so
+ * the fault lands on the instance already on screen. Returns true while it
+ * must fail.
+ */
+function useSite(
+  recorder: Recorder,
+  id: string,
+  enabled: boolean | undefined,
+  scope: Scope,
+): boolean {
+  const on = enabled ?? true;
+  const [instance] = useState(() => ({}));
+  const failing = useSyncExternalStore(
+    recorder.subscribe,
+    () => on && recorder.fault === id,
+    () => false,
+  );
+  useEffect(
+    () => (on ? recorder.site(id, scope, instance) : undefined),
+    [recorder, id, scope, on, instance],
+  );
+  if (failing) recorder.attempt(id, instance);
+  return failing;
+}
+
+function Site({
+  id,
+  enabled,
+  error,
+  children,
+}: {
+  id: string;
+  enabled: boolean | undefined;
+  error: (failing: boolean) => Error | undefined;
+  children?: ReactNode;
+}): ReactElement {
+  const scope = useContext(ScopeContext);
+  const thrown = error(useSite(useRecorder(), id, enabled, scope));
+  if (thrown) throw thrown;
+  return <Inside scope={scope} kind="site" id={id} children={children} />;
+}
+
+function Region({
+  id,
+  requires,
+  children,
+}: {
+  id: string;
+  requires?: readonly string[] | undefined;
+  children?: ReactNode;
+}): ReactElement {
+  const recorder = useRecorder();
+  const scope = useContext(ScopeContext);
+  const [token] = useState(() => ({}));
+  const requiresKey = (requires ?? []).join('\u0000');
+  // Registers what is committed now: a new scope or `requires` replaces the
+  // old registration, and unmounting removes it.
+  useEffect(
+    () =>
+      recorder.region(
+        id,
+        scope,
+        requiresKey ? requiresKey.split('\u0000') : [],
+        token,
+      ),
+    [recorder, id, scope, requiresKey, token],
+  );
+  return <Inside scope={scope} kind="region" id={id} children={children} />;
+}
+
+/** Tells the sites and regions in `children` that they sit inside `kind` `id`. */
+function Inside({
+  scope,
+  kind,
+  id,
+  children,
+}: ScopeEntry & { scope: Scope; children?: ReactNode }): ReactElement {
+  const inner = useMemo(() => [...scope, { kind, id }], [scope, kind, id]);
+  return (
+    <ScopeContext.Provider value={inner}>{children}</ScopeContext.Provider>
+  );
+}

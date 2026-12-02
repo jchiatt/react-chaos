@@ -6,3 +6,4 @@ demo/dist
 *.log
 .DS_Store
 .netlify
+examples/*/dist

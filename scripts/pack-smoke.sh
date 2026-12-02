@@ -79,9 +79,110 @@ try {
 if (html !== undefined) throw new Error(`CJS <Chaos> ignored the ESM provider: ${html}`);
 JS
 
+# Blast-radius sweeps from react-chaos/experiment over sites rendered by the
+# main entry, across formats: an ESM sweep over a site a CommonJS library
+# renders, and a CommonJS sweep over a site an ESM module renders. Both must
+# reach one ChaosContext. Mounts with react-dom/client in jsdom, borrowed from
+# the repo.
+cat > dom.cjs <<'JS'
+const { JSDOM } = require(process.env.ROOT_JSDOM);
+const { window } = new JSDOM('<!doctype html><body></body>');
+globalThis.window = window;
+globalThis.document = window.document;
+// Node 21+ has a global navigator; react-dom reads it, so lend jsdom's to Node 20.
+if (typeof navigator === 'undefined') globalThis.navigator = window.navigator;
+console.error = () => {}; // React logs the error each boundary catches
+const { Component, createElement } = require('react');
+const { createRoot } = require('react-dom/client');
+class Boundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+// A page region, and a fragile region with its own boundary around `site`.
+exports.page = (SteadyState, site) => createElement('div', null,
+  createElement(SteadyState, { id: 'page' }),
+  createElement(Boundary, null, createElement(SteadyState, { id: 'fragile' }, site)));
+exports.mount = (element) => {
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  root.render(element);
+  return () => root.unmount();
+};
+exports.check = (label, report, formatBlastRadius) => {
+  console.log(formatBlastRadius(report).split('\n').map((line) => `  ${line}`).join('\n'));
+  if (!report.ok || report.sites.join() !== 'x' || report.rows[0].regions.fragile !== 'down' || report.rows[0].regions.page !== 'up') {
+    throw new Error(`${label}: the sweep did not measure the site`);
+  }
+  console.log(`${label}: discovered and measured the site`);
+};
+JS
+
+cat > experiment.mjs <<'JS'
+import dom from './dom.cjs';
+import lib from './lib.cjs';
+import { SteadyState } from 'react-chaos';
+import { formatBlastRadius, runBlastRadius } from 'react-chaos/experiment';
+import { createElement } from 'react';
+const report = await runBlastRadius(dom.page(SteadyState, createElement(lib.Fragile)), { mount: dom.mount });
+dom.check('experiment (ESM sweep, CJS site)', report, formatBlastRadius);
+JS
+
+cat > site.mjs <<'JS'
+import { createElement } from 'react';
+import { Chaos, SteadyState } from 'react-chaos';
+export const Fragile = () => createElement(Chaos, { id: 'x', probability: 1 }, 'survived');
+export { SteadyState };
+JS
+
+cat > experiment.cjs <<'JS'
+const dom = require('./dom.cjs');
+const { createElement } = require('react');
+const { formatBlastRadius, runBlastRadius } = require('react-chaos/experiment');
+(async () => {
+  const site = await import('./site.mjs');
+  const report = await runBlastRadius(dom.page(site.SteadyState, createElement(site.Fragile)), { mount: dom.mount });
+  dom.check('experiment (CJS sweep, ESM site)', report, formatBlastRadius);
+})().catch((error) => { console.log(error); process.exit(1); });
+JS
+
+# Outside a sweep, a site costs what it did in 2.0: one context read, and no
+# effects, memos, state or subscriptions.
+cat > cost.cjs <<'JS'
+const React = require('react');
+const counts = {};
+for (const name of ['useContext', 'useEffect', 'useLayoutEffect', 'useMemo', 'useState', 'useRef', 'useSyncExternalStore']) {
+  const original = React[name];
+  React[name] = (...args) => { counts[name] = (counts[name] ?? 0) + 1; return original(...args); };
+}
+const { renderToString } = require('react-dom/server');
+const { Chaos, ChaosProvider, SteadyState, useChaos, withChaos } = require('react-chaos');
+const Hooked = () => { useChaos({ id: 'h' }); return 'h'; };
+const Wrapped = withChaos(() => 'w', { id: 'w' });
+const cases = {
+  '<Chaos> off': React.createElement(Chaos, { id: 'x' }, 'x'),
+  '<Chaos> on, passing': React.createElement(ChaosProvider, { enabled: true, probability: 0 }, React.createElement(Chaos, { id: 'x' }, 'x')),
+  'useChaos off': React.createElement(Hooked),
+  'withChaos off': React.createElement(Wrapped),
+  '<SteadyState>': React.createElement(SteadyState, { id: 'r' }, 'r'),
+};
+const providerCost = { useContext: 1, useMemo: 1 };
+for (const [label, element] of Object.entries(cases)) {
+  for (const key of Object.keys(counts)) delete counts[key];
+  renderToString(element);
+  if (label.includes('on,')) for (const [k, n] of Object.entries(providerCost)) counts[k] -= n;
+  const used = Object.entries(counts).filter(([, n]) => n > 0);
+  console.log(`cost ${label}:`, used.map(([k, n]) => `${k} ${n}`).join(', '));
+  if (used.length !== 1 || counts.useContext !== 1) throw new Error(`${label} costs more than one context read`);
+}
+JS
+
 node check.cjs
 node check.mjs
 node mixed.mjs node
+node cost.cjs
+ROOT_JSDOM="$ROOT/node_modules/jsdom" node experiment.mjs
+ROOT_JSDOM="$ROOT/node_modules/jsdom" node experiment.cjs
 # A bundler resolves the ESM entry for `import` and the CJS one for `require`.
 "$ROOT/node_modules/.bin/esbuild" mixed.mjs --bundle --platform=node --format=cjs \
   --log-level=warning --outfile=mixed.bundle.cjs
@@ -90,23 +191,34 @@ node mixed.bundle.cjs esbuild
 # The packed declarations, without skipLibCheck, from CJS and ESM, with the
 # strictest optional-property setting.
 cat > types.tsx <<'TS'
-import { Chaos, ChaosProvider, readChaosSeedFromLocation, withChaos } from 'react-chaos';
+import { Chaos, ChaosProvider, readChaosFaultsFromLocation, readChaosSeedFromLocation, SteadyState, withChaos } from 'react-chaos';
 const seed = readChaosSeedFromLocation();
+const faults = readChaosFaultsFromLocation();
 const Card = withChaos((props: { title: string }) => <p>{props.title}</p>, { id: 'card' });
 export const app = (
-  <ChaosProvider enabled={seed !== undefined} seed={seed}>
-    <Chaos id="cart" probability={undefined}>
-      <Card title="hi" />
-    </Chaos>
+  <ChaosProvider enabled={seed !== undefined || faults !== undefined} seed={seed} faults={faults}>
+    <SteadyState id="cart" requires={undefined}>
+      <Chaos id="cart" probability={undefined}>
+        <Card title="hi" />
+      </Chaos>
+    </SteadyState>
   </ChaosProvider>
 );
 TS
 cat > types.mts <<'TS'
 import { createElement, type ReactElement } from 'react';
 import { ChaosError, ChaosProvider, shouldFail, type ChaosProviderProps } from 'react-chaos';
+import { formatBlastRadius, runBlastRadius, type BlastRadiusReport } from 'react-chaos/experiment';
 const props: ChaosProviderProps = { seed: undefined, enabled: shouldFail({ seed: 's', id: 'x', probability: 0.5 }) };
 export const app: ReactElement = createElement(ChaosProvider, props);
 export const error: Error = new ChaosError('boom', { seed: 's', id: 'x', probability: 1 });
+export const report: Promise<BlastRadiusReport> = runBlastRadius(app, {
+  mount: () => ({ unmount() {} }),
+  faults: undefined,
+  quietMs: undefined,
+  onRow: (row) => console.log(row.outcome, row.replay),
+});
+export const text: Promise<string> = report.then(formatBlastRadius);
 TS
 cat > tsconfig.json <<'JSON'
 {

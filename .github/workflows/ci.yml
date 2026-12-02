@@ -43,3 +43,21 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run smoke:pack -- 18
+
+  example-storefront:
+    name: Example (storefront)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/storefront
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: examples/storefront/package-lock.json
+      - run: npm ci
+      - name: Blast-radius sweep (Vitest)
+        run: npm test
+      - run: npm run build

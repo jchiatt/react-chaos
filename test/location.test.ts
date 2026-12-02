@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { readChaosSeedFromLocation } from '../src';
+import { readChaosFaultsFromLocation, readChaosSeedFromLocation } from '../src';
 
 afterEach(() => {
   window.history.replaceState(null, '', '/');
@@ -32,5 +32,21 @@ describe('readChaosSeedFromLocation', () => {
   test('an empty localStorage value is the seed ""', () => {
     window.localStorage.setItem('chaos', '');
     expect(readChaosSeedFromLocation()).toBe('');
+  });
+});
+
+describe('readChaosFaultsFromLocation', () => {
+  test('is undefined when the URL names no fault', () => {
+    window.history.replaceState(null, '', '/?chaos=seed');
+    expect(readChaosFaultsFromLocation()).toBeUndefined();
+  });
+
+  test('reads every ?chaos-fault=<id>, decoded', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/?chaos-fault=card-input&chaos-fault=a%20b',
+    );
+    expect(readChaosFaultsFromLocation()).toEqual(['card-input', 'a b']);
   });
 });

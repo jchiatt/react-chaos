@@ -1,3 +1,5 @@
+import { CHAOS_FAULT_KEY } from './context';
+
 /** The query parameter and localStorage key that hold a chaos seed. */
 export const CHAOS_KEY = 'chaos';
 
@@ -17,4 +19,17 @@ export function readChaosSeedFromLocation(): string | undefined {
   } catch {
     return undefined; // storage can be blocked, e.g. in some private modes
   }
+}
+
+/**
+ * Reads targeted faults from `?chaos-fault=<id>` in the URL, which may repeat,
+ * for `<ChaosProvider faults>`. Each blast-radius row's `replay` is such a
+ * query string. Returns `undefined` when there is none or there is no browser.
+ */
+export function readChaosFaultsFromLocation(): string[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const faults = new URLSearchParams(window.location.search).getAll(
+    CHAOS_FAULT_KEY,
+  );
+  return faults.length ? faults : undefined;
 }
