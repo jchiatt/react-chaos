@@ -215,7 +215,7 @@ test('every fault is contained', async () => {
 });
 ```
 
-The sweep renders the app once with chaos on and no faults, and collects every chaos site and every region that rendered: nobody keeps a list. Then it mounts the app once per site with only that site failing, waits for it to settle, and records which regions are still up. A region is up while it is mounted and committed; a boundary that swaps it for a fallback takes it down. Sites and regions report from effects, so StrictMode's double render and React's retries do not skew the result.
+The sweep renders the app once with chaos on and no faults, and collects every chaos site and every region that rendered: nobody keeps a list. Then it mounts the app once per site with only that site failing, waits for it to settle, and records which regions are still up. A region is up while it is mounted and committed; a boundary that swaps it for a fallback takes it down. Sites and regions report from effects, so StrictMode's double render and React's retries do not skew the result. The one note taken during render is that a fault fired, from the render that throws it and never commits; it only adds the id to a set, so repeated renders agree.
 
 ### The hypothesis
 
