@@ -1,0 +1,446 @@
+// The gallery's pure parts: hostile content, the condition plan, cases from
+// stories, and the text report. The detectors need real layout and are
+// tested in Chromium (test/browser, `npm run test:browser`).
+import { describe, expect, test } from 'vitest';
+import { createElement } from 'react';
+import {
+  CONDITIONS,
+  defineCases,
+  formatGallery,
+  fromStories,
+  inferSlots,
+  pseudoLocalize,
+  readGalleryReplayFromLocation,
+  replayQuery,
+  type GalleryReport,
+} from '../src/gallery';
+import { planCell } from '../src/gallery/conditions';
+import {
+  BROKEN_IMAGE,
+  LONG,
+  longText,
+  rtlText,
+  UNBREAKABLE,
+} from '../src/gallery/corpus';
+import { random } from '../src/gallery/random';
+import { buildReport, resolveConditions } from '../src/gallery/run';
+
+const Button = (props: { children: string; variant?: string }) =>
+  createElement('button', null, props.children);
+const Table = (props: {
+  caption: string;
+  rows: { id: number; name: string; email: string }[];
+}) => createElement('table', null, props.caption, props.rows.length);
+const Avatar = (props: { src: string; name: string }) =>
+  createElement('img', { alt: props.name, src: props.src });
+
+const rows = [
+  { id: 1, name: 'Ann Lee', email: 'ann@kiln.example' },
+  { id: 2, name: 'Tomás Ruiz', email: 'tomas@kiln.example' },
+];
+const table = defineCases(Table, {
+  base: { caption: 'Members', rows },
+  text: ['caption'],
+  data: ['rows'],
+  width: 480,
+});
+const button = defineCases(Button, {
+  base: { children: 'Save draft', variant: 'primary' },
+  text: ['children'],
+  width: 240,
+});
+const avatar = defineCases(Avatar, {
+  base: { src: '/ann.png', name: 'Ann Lee' },
+  text: ['name'],
+  images: ['src'],
+});
+
+describe('hostile content', () => {
+  test('pseudo-localization accents letters, doubles vowels and brackets the text', () => {
+    expect(pseudoLocalize('Save draft')).toBe('[Şȧȧṽḗḗ ḓřȧȧƒŧ]');
+    expect(pseudoLocalize('')).toBe('');
+    expect(pseudoLocalize('3 items')).toBe('[3 īīŧḗḗḿş]');
+  });
+
+  test('long text is at least three times as long, from real strings', () => {
+    for (const base of ['Save', 'Ann Lee', 'Your order shipped yesterday']) {
+      for (const seed of ['a', 'b', 'c', 'd']) {
+        const text = longText(base, random(seed));
+        expect(text.length).toBeGreaterThanOrEqual(
+          Math.max(base.length * 3, 12),
+        );
+        expect(LONG.some((phrase) => text.includes(phrase))).toBe(true);
+      }
+    }
+  });
+
+  test('right-to-left text is close in length to the base', () => {
+    expect(rtlText('Ann', random('x')).length).toBeLessThanOrEqual(7);
+    expect(
+      rtlText('Unfortunately the payment failed', random('x')).length,
+    ).toBeGreaterThan(20);
+  });
+
+  test('the generator is seeded', () => {
+    const a = random('seed', 'case');
+    const b = random('seed', 'case');
+    expect([a.next(), a.next(), a.next()]).toEqual([
+      b.next(),
+      b.next(),
+      b.next(),
+    ]);
+    expect(random('other').next()).not.toBe(random('seed', 'case').next());
+  });
+});
+
+describe('the condition plan', () => {
+  test('base renders the case as declared', () => {
+    const plan = planCell(button, 'base', 's');
+    expect(plan).toMatchObject({
+      applies: true,
+      width: 240,
+      dir: undefined,
+      fontScale: 1,
+    });
+    expect(plan.props).toEqual({ children: 'Save draft', variant: 'primary' });
+  });
+
+  test('text conditions replace only the text slots', () => {
+    const plan = planCell(button, 'unbreakable', 's');
+    expect(UNBREAKABLE).toContain(plan.props.children);
+    expect(plan.props.variant).toBe('primary');
+    expect(plan.values).toEqual({ children: plan.props.children });
+  });
+
+  test('rtl sets the direction, narrow halves the width up to 320, font-200 doubles the font', () => {
+    expect(planCell(button, 'rtl', 's').dir).toBe('rtl');
+    expect(planCell(button, 'narrow', 's').width).toBe(120);
+    expect(
+      planCell(
+        defineCases(Button, { base: { children: 'x' }, width: 1000 }),
+        'narrow',
+        's',
+      ).width,
+    ).toBe(320);
+    expect(planCell(button, 'font-200', 's').fontScale).toBe(2);
+  });
+
+  test('text conditions also reach the text in rows, but not ids', () => {
+    const plan = planCell(table, 'pseudo', 's');
+    expect(plan.props.rows).toEqual([
+      { id: 1, name: '[ȦȦƞƞ Ŀḗḗḗḗ]', email: '[ȧȧƞƞ@ķīīŀƞ.ḗḗẋȧȧḿƥŀḗḗ]' },
+      { id: 2, name: '[Ŧǿǿḿáş Řŭŭīīẑ]', email: '[ŧǿǿḿȧȧş@ķīīŀƞ.ḗḗẋȧȧḿƥŀḗḗ]' },
+    ]);
+  });
+
+  test('null-data nulls half of every field, keeping ids', () => {
+    const nulled = planCell(table, 'null-data', 's').props.rows as Record<
+      string,
+      unknown
+    >[];
+    expect(nulled).toEqual([
+      { id: 1, name: 'Ann Lee', email: null },
+      { id: 2, name: null, email: 'tomas@kiln.example' },
+    ]);
+  });
+
+  test('huge-data makes 500 rows with unique ids', () => {
+    const many = planCell(table, 'huge-data', 's').props.rows as {
+      id: number;
+    }[];
+    expect(many).toHaveLength(500);
+    expect(new Set(many.map((row) => row.id)).size).toBe(500);
+    expect(planCell(table, 'huge-data', 's').values.rows).toBe('500 rows');
+  });
+
+  test('empty clears text, rows and images', () => {
+    expect(planCell(table, 'empty', 's').props).toMatchObject({
+      caption: '',
+      rows: [],
+    });
+    expect(planCell(avatar, 'empty', 's').props).toEqual({
+      src: undefined,
+      name: '',
+    });
+  });
+
+  test('img-404 points every image slot at an image that fails', () => {
+    expect(planCell(avatar, 'img-404', 's').props.src).toBe(BROKEN_IMAGE);
+  });
+
+  test('a condition that changes nothing does not apply', () => {
+    const applies = (c: typeof button) =>
+      CONDITIONS.filter(({ id }) => planCell(c, id, 's').applies).map(
+        ({ id }) => id,
+      );
+    expect(applies(button)).toEqual([
+      'base', 'long-text', 'unbreakable', 'pseudo', 'emoji', 'rtl', 'empty', 'narrow', 'font-200',
+    ]); // prettier-ignore
+    expect(applies(table)).not.toContain('img-404');
+    expect(applies(avatar)).toContain('img-404');
+    expect(applies(avatar)).not.toContain('huge-data');
+    const skipping = defineCases(Button, {
+      base: { children: 'x' },
+      text: ['children'],
+      skip: ['emoji', 'base'],
+    });
+    expect(applies(skipping)).not.toContain('emoji');
+    expect(applies(skipping)).toContain('base'); // base always runs
+  });
+
+  test('the same seed plans the same cells; another seed differs somewhere', () => {
+    const plans = (seed: string) =>
+      JSON.stringify(
+        CONDITIONS.map(({ id }) => planCell(table, id, seed).props),
+      );
+    expect(plans('kiln')).toBe(plans('kiln'));
+    expect(
+      ['a', 'b', 'c', 'd', 'e'].map(plans).some((p) => p !== plans('kiln')),
+    ).toBe(true);
+  });
+});
+
+describe('cases', () => {
+  test('defineCases names a case after its component', () => {
+    function UserCard() {
+      return null;
+    }
+    expect(defineCases(UserCard, { base: {} })).toMatchObject({
+      id: 'user-card',
+      name: 'UserCard',
+      width: 320,
+    });
+    expect(
+      defineCases(UserCard, { base: {}, id: 'card', name: 'Card' }),
+    ).toMatchObject({ id: 'card', name: 'Card' });
+  });
+
+  test('inferSlots reads text, images and data from args, and leaves the rest', () => {
+    expect(
+      inferSlots({
+        children: 'Save',
+        label: 'x',
+        variant: 'primary',
+        size: 'sm',
+        className: 'btn primary',
+        href: '/mugs',
+        name: 'Ann Lee',
+        avatarUrl: 'https://example.com/a.png',
+        src: 'not a url at all',
+        items: [{ label: 'Home' }],
+        disabled: false,
+        count: 3,
+        tone: 'Warm Clay',
+        state: 'open',
+      }),
+    ).toEqual({
+      text: ['children', 'label', 'name', 'src'],
+      images: ['avatarUrl'],
+      data: ['items'],
+    });
+  });
+
+  test('fromStories reads args, story parameters and options', () => {
+    const story = (args: Record<string, unknown>, extra: object = {}) =>
+      Object.assign(() => null, { args, ...extra });
+    const cases = fromStories(
+      {
+        Primary: story(
+          { children: 'Save', variant: 'primary' },
+          { id: 'button--primary' },
+        ),
+        Long: story(
+          { children: 'Save' },
+          {
+            storyName: 'Long label',
+            parameters: { chaos: { gallery: { width: 120, skip: ['rtl'] } } },
+          },
+        ),
+        Hidden: story(
+          {},
+          { parameters: { chaos: { gallery: { exclude: true } } } },
+        ),
+        meta: { title: 'not a story' },
+      },
+      { prefix: 'kiln/' },
+    );
+    expect(
+      cases.map(({ id, name, text, width, skip }) => ({
+        id,
+        name,
+        text,
+        width,
+        skip,
+      })),
+    ).toEqual([
+      {
+        id: 'kiln/button--primary',
+        name: 'Primary',
+        text: ['children'],
+        width: 320,
+        skip: [],
+      },
+      {
+        id: 'kiln/long',
+        name: 'Long label',
+        text: ['children'],
+        width: 120,
+        skip: ['rtl'],
+      },
+    ]);
+  });
+});
+
+describe('the report', () => {
+  test('resolveConditions puts base first and reports unknown ids', () => {
+    expect(resolveConditions([button], ['rtl', 'base', 'rtl'])).toEqual({
+      conditions: ['base', 'rtl'],
+      problems: [],
+    });
+    expect(resolveConditions([], ['wat' as never]).problems).toEqual([
+      'Unknown condition "wat".',
+      'The gallery has no cases.',
+    ]);
+  });
+
+  test('replay links round-trip through the URL', () => {
+    const query = replayQuery('kiln ui', 'button', 'long-text');
+    expect(query).toBe(
+      '?gallery-seed=kiln+ui&gallery-case=button&gallery-condition=long-text',
+    );
+    window.history.replaceState(null, '', `/gallery${query}&ds=buggy`);
+    expect(readGalleryReplayFromLocation()).toEqual({
+      seed: 'kiln ui',
+      case: 'button',
+      condition: 'long-text',
+    });
+    window.history.replaceState(null, '', '/');
+  });
+
+  test('formatGallery prints the matrix, each finding with its value and replay, and what is unreached', () => {
+    const replay = replayQuery('s', 'button', 'long-text');
+    const report: GalleryReport = buildReport(
+      's',
+      [button],
+      ['base', 'long-text', 'img-404', 'font-200'],
+      [
+        {
+          case: 'button',
+          condition: 'base',
+          status: 'clean',
+          width: 240,
+          findings: [],
+          unreached: [],
+          values: { children: 'Save draft' },
+          replay: '',
+        },
+        {
+          case: 'button',
+          condition: 'long-text',
+          status: 'broken',
+          width: 240,
+          findings: [
+            {
+              case: 'button',
+              condition: 'long-text',
+              kind: 'clipped',
+              selector: 'button.kiln-button',
+              rect: { x: 0, y: 0, width: 120, height: 36 },
+              detail: 'text needs 300×36, has 120×36',
+              inBase: false,
+              replay,
+            },
+          ],
+          unreached: [],
+          values: { children: 'Speichern und schließen' },
+          replay,
+        },
+        {
+          case: 'button',
+          condition: 'img-404',
+          status: 'n/a',
+          width: 240,
+          findings: [],
+          unreached: [],
+          values: {},
+          replay: '',
+        },
+        {
+          case: 'button',
+          condition: 'font-200',
+          status: 'unreached',
+          width: 240,
+          findings: [],
+          unreached: ['text did not grow'],
+          values: {},
+          replay: '',
+        },
+      ],
+      [],
+    );
+    expect(report.ok).toBe(false);
+    expect(report.summary).toEqual({
+      cases: 1,
+      cells: 4,
+      clean: 1,
+      broken: 1,
+      unreached: 1,
+      notApplicable: 1,
+      findings: 1,
+    });
+    expect(formatGallery(report)).toBe(
+      [
+        'Disaster gallery, seed "s": 1 cases × 4 conditions. 1 clean, 1 broken, 1 unreached, 1 n/a. 1 finding. NOT OK',
+        '',
+        'case \\ condition  base  long-text  img-404  font-200',
+        'button            ✓     ✗1         —        ?',
+        '',
+        '✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable',
+        '',
+        '✗ button × long-text: clipped button.kiln-button: text needs 300×36, has 120×36',
+        '    children = "Speichern und schließen"',
+        '    replay ?gallery-seed=s&gallery-case=button&gallery-condition=long-text',
+        '',
+        '? button × font-200: text did not grow. Not counted as a pass.',
+      ].join('\n'),
+    );
+  });
+
+  test('a clean report is OK', () => {
+    const report = buildReport(
+      's',
+      [button],
+      ['base'],
+      [
+        {
+          case: 'button',
+          condition: 'base',
+          status: 'clean',
+          width: 240,
+          findings: [],
+          unreached: [],
+          values: {},
+          replay: '',
+        },
+      ],
+      [],
+    );
+    expect(report.ok).toBe(true);
+    expect(formatGallery(report).split('\n')[0]).toBe(
+      'Disaster gallery, seed "s": 1 cases × 1 conditions. 1 clean, 0 broken, 0 unreached, 0 n/a. 0 findings. OK',
+    );
+  });
+});
+
+describe('without a layout engine', () => {
+  test('runGallery in jsdom measures nothing and says so instead of passing', async () => {
+    const { runGallery } = await import('../src/gallery');
+    const report = await runGallery([button], { conditions: ['long-text'] });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual([]);
+    expect(report.summary.unreached).toBe(2);
+    expect(report.problems).toEqual([
+      'No layout engine: the container has no layout (0 px wide), so nothing was measured: run the gallery in a real browser (Vitest browser mode, Playwright), not jsdom or happy-dom.',
+    ]);
+  });
+});

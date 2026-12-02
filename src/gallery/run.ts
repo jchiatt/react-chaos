@@ -1,0 +1,630 @@
+import { Component, createElement, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import { CONDITION_IDS, planCell, type CellPlan } from './conditions';
+import {
+  detectLayout,
+  largestFontSize,
+  normalize,
+  relativeRect,
+  selectorOf,
+  snippet,
+  type Detected,
+} from './detect';
+import { replayQuery } from './location';
+import type {
+  ConditionId,
+  GalleryCase,
+  GalleryCell,
+  GalleryFinding,
+  GalleryOptions,
+  GalleryReport,
+} from './types';
+
+export const DEFAULT_SEED = 'react-chaos';
+
+const NO_LAYOUT =
+  'the container has no layout (0 px wide), so nothing was measured: run the gallery in a real browser (Vitest browser mode, Playwright), not jsdom or happy-dom';
+
+/** A cell left mounted for `<Gallery>`, with its result. */
+export interface MountedCell {
+  cell: GalleryCell;
+  unmount(): void;
+}
+
+interface CellRun {
+  plan: CellPlan;
+  seed: string;
+  options: GalleryOptions;
+  /** The case's base font size and finding keys, measured in its base cell. */
+  base?:
+    | {
+        fontSize: number;
+        keys: Set<string>;
+        /** Image slots whose URL the base cell rendered, so the prop is wired. */
+        images: Set<string>;
+      }
+    | undefined;
+}
+
+/**
+ * Renders every case under every condition, one cell at a time, in a real
+ * browser, and reports what broke. Each cell is mounted, left to settle
+ * (fonts, images, effects), checked by the detectors, and unmounted.
+ *
+ * ```ts
+ * const report = await runGallery(cases, { seed: 'kiln-ui' });
+ * expect(report.ok, formatGallery(report)).toBe(true);
+ * ```
+ */
+export async function runGallery(
+  cases: readonly GalleryCase[],
+  options: GalleryOptions = {},
+): Promise<GalleryReport> {
+  const host =
+    options.container ??
+    document.body.appendChild(document.createElement('div'));
+  try {
+    return await sweep(cases, options, async (run) => {
+      const mounted = await mountCell(run, host);
+      mounted.unmount();
+      return mounted.cell;
+    });
+  } finally {
+    if (!options.container) host.remove();
+  }
+}
+
+/** Plans the matrix and runs `runCell` on each cell in order. Shared by `runGallery` and `<Gallery>`. */
+export async function sweep(
+  cases: readonly GalleryCase[],
+  options: GalleryOptions,
+  runCell: (run: CellRun) => Promise<GalleryCell>,
+): Promise<GalleryReport> {
+  const seed = options.seed ?? DEFAULT_SEED;
+  const { conditions, problems } = resolveConditions(cases, options.conditions);
+  const cells: GalleryCell[] = [];
+  for (const caseDef of cases) {
+    let base: CellRun['base'];
+    for (const condition of conditions) {
+      if (options.signal?.aborted)
+        throw options.signal.reason ?? new Error('aborted');
+      const plan = planCell(caseDef, condition, seed);
+      const run: CellRun = { plan, seed, options, base };
+      const cell = plan.applies ? await runCell(run) : skipped(plan, seed);
+      if (condition === 'base') base = (cell as BaseCell).baseInfo;
+      delete (cell as BaseCell).baseInfo;
+      cells.push(cell);
+      options.onCell?.(cell);
+    }
+  }
+  if (cells.some((cell) => cell.unreached.includes(NO_LAYOUT)))
+    problems.push(`No layout engine: ${NO_LAYOUT}.`);
+  return buildReport(seed, cases, conditions, cells, problems);
+}
+
+type BaseCell = GalleryCell & { baseInfo?: CellRun['base'] };
+
+/** Checks the cases and condition list, and puts `base` first. */
+export function resolveConditions(
+  cases: readonly GalleryCase[],
+  requested: readonly ConditionId[] | undefined,
+): { conditions: ConditionId[]; problems: string[] } {
+  const problems: string[] = [];
+  const known = new Set<string>(CONDITION_IDS);
+  const asked = requested ?? CONDITION_IDS;
+  for (const id of asked)
+    if (!known.has(id)) problems.push(`Unknown condition "${id}".`);
+  const conditions: ConditionId[] = ['base'];
+  for (const id of asked)
+    if (known.has(id) && !conditions.includes(id)) conditions.push(id);
+  if (!cases.length) problems.push('The gallery has no cases.');
+  const seen = new Set<string>();
+  for (const c of cases) {
+    if (seen.has(c.id))
+      problems.push(`Two cases share the id "${c.id}"; give one an \`id\`.`);
+    seen.add(c.id);
+    for (const slot of c.text)
+      if (typeof c.base[slot] !== 'string')
+        problems.push(
+          `Case "${c.id}": text slot "${slot}" has no string in its base props.`,
+        );
+    for (const slot of c.data)
+      if (!Array.isArray(c.base[slot]) || !(c.base[slot] as unknown[]).length)
+        problems.push(
+          `Case "${c.id}": data slot "${slot}" needs a non-empty array in its base props.`,
+        );
+  }
+  return { conditions, problems };
+}
+
+function skipped(plan: CellPlan, seed: string): GalleryCell {
+  return {
+    case: plan.case.id,
+    condition: plan.condition,
+    status: 'n/a',
+    width: plan.width,
+    findings: [],
+    unreached: [],
+    values: {},
+    replay: replayQuery(seed, plan.case.id, plan.condition),
+  };
+}
+
+/** Catches a crash in one cell and shows it in place of the component. */
+class CellBoundary extends Component<
+  { onError: (error: unknown) => void; children?: ReactNode },
+  { error: unknown }
+> {
+  override state: { error: unknown } = { error: undefined };
+  static getDerivedStateFromError(error: unknown) {
+    return { error: error ?? new Error('Unknown error') };
+  }
+  override componentDidCatch(error: unknown) {
+    this.props.onError(error);
+  }
+  override render() {
+    if (this.state.error === undefined) return this.props.children;
+    return createElement(
+      'div',
+      {
+        'data-chaos-crash': '',
+        style: {
+          padding: '10px 12px',
+          border: '1px dashed #d43d2f',
+          borderRadius: 8,
+          background: '#fff4f2',
+          color: '#9f2a1f',
+          font: '12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace',
+          overflowWrap: 'anywhere',
+        },
+      },
+      `💥 ${messageOf(this.state.error)}`,
+    );
+  }
+}
+
+/**
+ * Mounts one cell into `host`, waits for it to settle, and checks it.
+ * The caller unmounts it; `<Gallery>` keeps it on screen until then.
+ */
+export async function mountCell(
+  run: CellRun,
+  host: HTMLElement,
+): Promise<MountedCell> {
+  const { plan, options } = run;
+  const doc = host.ownerDocument;
+  const container = doc.createElement('div');
+  container.setAttribute(
+    'data-chaos-cell',
+    `${plan.case.id}/${plan.condition}`,
+  );
+  Object.assign(container.style, {
+    position: 'relative',
+    display: 'flow-root',
+    boxSizing: 'content-box',
+    width: `${plan.width}px`,
+    padding: '0',
+    margin: '0',
+    ...(plan.fontScale !== 1 ? { fontSize: `${plan.fontScale * 100}%` } : {}),
+  });
+  if (plan.dir) container.dir = plan.dir;
+  host.appendChild(container);
+
+  const errors: unknown[] = [];
+  const logged: string[] = [];
+  const failedImages = new Set<string>();
+  const onImageError = (event: Event) => {
+    const target = event.target as Element | null;
+    if (target?.tagName === 'IMG')
+      failedImages.add(target.getAttribute('src') ?? '');
+  };
+  container.addEventListener('error', onImageError, true);
+  const originalError = console.error;
+  console.error = (...args: unknown[]) => {
+    logged.push(formatConsole(args));
+  };
+
+  const info = { case: plan.case.id, condition: plan.condition };
+  let node: ReactNode = createElement(plan.case.component, plan.props);
+  if (options.wrap) node = options.wrap(node, info);
+  let root: Root | undefined;
+  try {
+    root = createRoot(container, {
+      // React 19 reports caught errors here; the boundary records them.
+      onCaughtError: () => {},
+    } as Parameters<typeof createRoot>[1]);
+    const mounted = root;
+    flushSync(() => {
+      mounted.render(
+        createElement(CellBoundary, { onError: (e) => errors.push(e) }, node),
+      );
+    });
+    await settle(container, options.quietMs ?? 50, options.timeoutMs ?? 2000);
+  } finally {
+    console.error = originalError;
+    container.removeEventListener('error', onImageError, true);
+  }
+
+  const cell = await check(run, container, { errors, logged, failedImages });
+  const finalRoot = root;
+  return {
+    cell,
+    unmount() {
+      finalRoot?.unmount();
+      container.remove();
+    },
+  };
+}
+
+/** Waits until nothing in the container has changed for `quietMs` and every image is done. */
+async function settle(
+  container: HTMLElement,
+  quietMs: number,
+  timeoutMs: number,
+) {
+  const start = performance.now();
+  let last = start;
+  const observer = new MutationObserver(() => {
+    last = performance.now();
+  });
+  observer.observe(container, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+  try {
+    await frame();
+    for (;;) {
+      await frame();
+      const now = performance.now();
+      if (now - start > timeoutMs) break;
+      const fonts = container.ownerDocument.fonts;
+      if (fonts && fonts.status !== 'loaded') continue;
+      const images = Array.from(container.querySelectorAll('img'));
+      if (images.some((img) => !img.complete)) continue;
+      if (now - last >= quietMs) break;
+    }
+  } finally {
+    observer.disconnect();
+  }
+  await frame();
+}
+
+function frame(): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    requestAnimationFrame(() => setTimeout(finish, 0));
+    setTimeout(finish, 50); // rAF does not fire in a hidden tab
+  });
+}
+
+interface Recorded {
+  errors: unknown[];
+  logged: string[];
+  failedImages: Set<string>;
+}
+
+async function check(
+  run: CellRun,
+  container: HTMLElement,
+  recorded: Recorded,
+): Promise<BaseCell> {
+  const { plan, seed, options, base } = run;
+  const replay = replayQuery(seed, plan.case.id, plan.condition);
+  const detected: Detected[] = [];
+  const unreached: string[] = [];
+  let error: string | undefined;
+
+  const laidOut = container.getBoundingClientRect().width > 0;
+  if (!laidOut) {
+    unreached.push(NO_LAYOUT);
+  } else if (recorded.errors.length) {
+    const first = recorded.errors[0];
+    error =
+      first instanceof Error
+        ? `${first.message}\n${first.stack ?? ''}`.trim()
+        : String(first);
+    detected.push({
+      kind: 'crash',
+      element: container,
+      detail: `rendering threw: ${messageOf(first)}`,
+    });
+  } else {
+    detected.push(...detectLayout(container));
+    detected.push(
+      ...reach(plan, container, recorded.failedImages, unreached, base),
+    );
+    if (recorded.logged.length)
+      detected.push({
+        kind: 'console-error',
+        element: container,
+        detail: `console.error${
+          recorded.logged.length > 1 ? ` (${recorded.logged.length} calls)` : ''
+        }: ${snippet(recorded.logged[0]!, 160)}`,
+      });
+    if (options.axe) detected.push(...(await runAxe(options, container)));
+  }
+
+  let fontSize = 0;
+  if (
+    laidOut &&
+    !error &&
+    (plan.condition === 'base' || plan.condition === 'font-200')
+  )
+    fontSize = largestFontSize(container);
+  if (plan.condition === 'font-200' && !error && base && base.fontSize > 0) {
+    if (fontSize < base.fontSize * 1.5)
+      unreached.push(
+        `text did not grow (${base.fontSize}px → ${fontSize}px): it is sized in px or rem, and font-200 doubles the container's font size, so only text sized in em or % grows. Size it in em, or skip font-200 for this case`,
+      );
+  }
+
+  // One finding per kind, rule and element: a rule broken by 500 rows' links
+  // is one finding "(and 499 more like it)", not 500.
+  const groups = new Map<
+    string,
+    { d: Detected; selector: string; count: number }
+  >();
+  for (const d of detected) {
+    const selector = selectorOf(container, d.element);
+    const key = findingKey(d.kind, d.rule, selector);
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { d, selector, count: 1 });
+  }
+  const findings: GalleryFinding[] = [...groups].map(
+    ([key, { d, selector, count }]) => ({
+      case: plan.case.id,
+      condition: plan.condition,
+      kind: d.kind,
+      selector,
+      rect: relativeRect(container, d.element, d.box),
+      detail:
+        count > 1 ? `${d.detail} (and ${count - 1} more like it)` : d.detail,
+      ...(d.rule ? { rule: d.rule } : {}),
+      inBase: plan.condition !== 'base' && (base?.keys.has(key) ?? false),
+      replay,
+    }),
+  );
+
+  const cell: BaseCell = {
+    case: plan.case.id,
+    condition: plan.condition,
+    status: findings.length
+      ? 'broken'
+      : unreached.length
+        ? 'unreached'
+        : 'clean',
+    width: plan.width,
+    findings,
+    unreached,
+    values: plan.values,
+    ...(error ? { error } : {}),
+    replay,
+  };
+  if (plan.condition === 'base')
+    cell.baseInfo = {
+      fontSize,
+      images: new Set(
+        plan.expect
+          .filter((e) => e.kind === 'image' && e.values)
+          .map((e) => e.slot)
+          .filter(
+            (slot) =>
+              laidOut &&
+              !unreached.some((r) => r.startsWith(`image slot "${slot}"`)),
+          ),
+      ),
+      keys: new Set(
+        findings.map((f) => findingKey(f.kind, f.rule, f.selector)),
+      ),
+    };
+  return cell;
+}
+
+function findingKey(
+  kind: string,
+  rule: string | undefined,
+  selector: string,
+): string {
+  return `${kind}|${rule ?? ''}|${selector}`;
+}
+
+/**
+ * Checks that every slot's value reached the screen: as text, in an
+ * attribute (`title`, `aria-label`, `alt`, `placeholder`), or as a form
+ * value. Text cut short in JavaScript ("Maximiliana Wolf…") with no full text
+ * anywhere is a `truncated` finding.
+ */
+function reach(
+  plan: CellPlan,
+  container: HTMLElement,
+  failedImages: Set<string>,
+  unreached: string[],
+  base: CellRun['base'],
+): Detected[] {
+  const found: Detected[] = [];
+  // "Maximiliana …" and "Maximiliana…" are the same cut.
+  const shown = normalize(container.textContent ?? '').replace(
+    /\s+(…|\.\.\.)/g,
+    '$1',
+  );
+  const attributes: string[] = [];
+  for (const el of Array.from(container.querySelectorAll('*'))) {
+    for (const name of ['title', 'aria-label', 'alt', 'placeholder']) {
+      const value = el.getAttribute(name);
+      if (value) attributes.push(normalize(value));
+    }
+    if ('value' in el && typeof (el as HTMLInputElement).value === 'string')
+      attributes.push(normalize((el as HTMLInputElement).value));
+  }
+  const appears = (value: string) => {
+    const v = normalize(value);
+    return shown.includes(v) || attributes.some((a) => a.includes(v));
+  };
+
+  for (const { slot, kind, values } of plan.expect) {
+    if (values === null) continue;
+    if (kind === 'image') {
+      const src = values[0]!;
+      const present = Array.from(container.querySelectorAll('img')).some(
+        (img) => img.getAttribute('src') === src || img.currentSrc === src,
+      );
+      // A component that loads images off-DOM (Radix's Avatar) never puts a
+      // failed URL on screen. If the base cell rendered this slot's URL, the
+      // prop is wired, and its absence now means the component swapped the
+      // image for something else: that counts as reached.
+      if (
+        !present &&
+        !failedImages.has(src) &&
+        !container.innerHTML.includes(src) &&
+        !(plan.condition !== 'base' && base?.images.has(slot))
+      )
+        unreached.push(`image slot "${slot}" never rendered its URL`);
+      continue;
+    }
+    if (kind === 'data') {
+      if (!values.some(appears))
+        unreached.push(
+          `data slot "${slot}": none of its rows' text reached the screen`,
+        );
+      continue;
+    }
+    const value = values[0]!;
+    if (appears(value)) continue;
+    const cut = cutInScript(value, shown);
+    if (cut) {
+      const element = findTextElement(container, cut) ?? container;
+      found.push({
+        kind: 'truncated',
+        element,
+        detail: `“${snippet(value)}” was cut to ${Array.from(cut).length} characters in JavaScript, and no title or aria-label has the full text`,
+      });
+      continue;
+    }
+    unreached.push(`text slot "${slot}" never showed its value`);
+  }
+  return found;
+}
+
+/** The prefix of `value` (8+ characters) that is on screen followed by an ellipsis, if any. */
+function cutInScript(value: string, shown: string): string | undefined {
+  const v = normalize(value);
+  const chars = Array.from(v);
+  for (let n = chars.length - 1; n >= 8; n--) {
+    const prefix = chars.slice(0, n).join('').trimEnd();
+    if (shown.includes(`${prefix}…`) || shown.includes(`${prefix}...`))
+      return prefix;
+  }
+  return undefined;
+}
+
+function findTextElement(
+  container: HTMLElement,
+  text: string,
+): Element | undefined {
+  let best: Element | undefined;
+  for (const el of Array.from(container.querySelectorAll('*')))
+    if (normalize(el.textContent ?? '').includes(text)) best = el;
+  return best;
+}
+
+async function runAxe(
+  options: GalleryOptions,
+  container: HTMLElement,
+): Promise<Detected[]> {
+  const result = await options.axe!.run(container, {
+    resultTypes: ['violations'],
+    elementRef: true,
+    runOnly: {
+      type: 'tag',
+      values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+    },
+    ...options.axeOptions,
+  });
+  const out: Detected[] = [];
+  for (const violation of result.violations) {
+    for (const node of violation.nodes) {
+      const element =
+        node.element && container.contains(node.element)
+          ? node.element
+          : container;
+      out.push({
+        kind: 'axe',
+        element,
+        rule: violation.id,
+        detail: `${violation.id}: ${violation.help}`,
+      });
+    }
+  }
+  return out;
+}
+
+export function buildReport(
+  seed: string,
+  cases: readonly GalleryCase[],
+  conditions: ConditionId[],
+  cells: GalleryCell[],
+  problems: string[],
+): GalleryReport {
+  const findings = cells.flatMap((cell) =>
+    cell.findings.filter((f) => !f.inBase),
+  );
+  const count = (status: GalleryCell['status']) =>
+    cells.filter((cell) => cell.status === status).length;
+  const unreached = cells.filter((cell) => cell.unreached.length > 0).length;
+  return {
+    ok: problems.length === 0 && findings.length === 0 && unreached === 0,
+    seed,
+    conditions,
+    cases: cases.map((c) => ({ id: c.id, name: c.name })),
+    cells,
+    findings,
+    problems,
+    summary: {
+      cases: cases.length,
+      cells: cells.length,
+      clean: count('clean'),
+      broken: count('broken'),
+      unreached,
+      notApplicable: count('n/a'),
+      findings: findings.length,
+    },
+  };
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  return String(error);
+}
+
+/** Joins console arguments, filling `%s`-style placeholders as the console does. */
+export function formatConsole(args: unknown[]): string {
+  const [first, ...rest] = args;
+  if (typeof first !== 'string') return args.map(formatArg).join(' ');
+  const text = first.replace(/%[sdifoOc]/g, (token) =>
+    rest.length
+      ? token === '%c'
+        ? (rest.shift(), '')
+        : formatArg(rest.shift())
+      : token,
+  );
+  return [text, ...rest.map(formatArg)].join(' ');
+}
+
+function formatArg(arg: unknown): string {
+  if (typeof arg === 'string') return arg;
+  if (arg instanceof Error) return arg.message;
+  try {
+    return JSON.stringify(arg);
+  } catch {
+    return String(arg);
+  }
+}

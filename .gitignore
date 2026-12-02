@@ -7,3 +7,5 @@ demo/dist
 .DS_Store
 .netlify
 examples/*/dist
+__screenshots__
+.vitest-attachments
