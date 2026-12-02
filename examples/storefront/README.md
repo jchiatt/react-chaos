@@ -4,7 +4,7 @@
 
 Kiln is a small ceramics shop with a header, a product, reviews, a bag, a checkout and recommendations. Six of its parts are chaos sites (`avatar`, `product`, `reviews`, `cart-items`, `card-input` and `recommendations`), every part users care about is a `<SteadyState>` region, and two error-boundary mistakes are planted in it. react-chaos finds both without being told where they are.
 
-It shows `runBlastRadius`, which ships in react-chaos 2.1 and later. [Measuring the blast radius](../../README.md#measuring-the-blast-radius) in the main README explains the API, the hypothesis and the report.
+It shows `runBlastRadius` from `react-chaos/experiment`, which ships in react-chaos 2.1 and later. [Measuring the blast radius](../../README.md#measuring-the-blast-radius) in the main README explains the API, the hypothesis and the report.
 
 ## Run it
 
@@ -22,10 +22,10 @@ The example runs react-chaos straight from `../../src`, so it needs nothing buil
 
 ## The Chaos Lab
 
-The dark panel runs `runBlastRadius` in your browser. It mounts the store again and again in a hidden container, once with chaos on and no faults to discover every site and region, then once per site with only that site failing, and paints which regions survived. On a wide screen it docks on the right and the store makes room.
+The dark panel runs `runBlastRadius` from `react-chaos/experiment` in your browser, in a hidden container. It mounts the store once with chaos on and no faults to discover every site and region. Then, for each site, it mounts a fresh store, waits for it to settle with every region up, makes only that site fail, waits for it to settle again, and paints which regions survived. On a screen 900 px or wider it docks on the right and the store makes room.
 
 - **Shape** says what a region did: **●** filled means it stayed up, **○** a ring means it went down. A ring without red is **down, expected**: the fault was inside the region, or a region it requires or sits inside went down. Hover a cell for the reason.
-- **Red with ✗** marks a broken hypothesis: a red **●** stayed up when it should have gone down (`half-alive`), a red **○** went down when it should have stayed up (`spread`). Each row starts with ✓, ✗ or ? for its outcome, so the violated faults stand out even on a phone.
+- **Red with ✗** marks a broken hypothesis: a red **●** stayed up when it should have gone down (`half-alive`), a red **○** went down when it should have stayed up (`spread`). Each row starts with ✓, ✗ or ? for its outcome (contained, violated or escaped, not reached), so the failed faults stand out even on a phone. A fault that escaped every boundary took the whole store down, and always fails.
 - **Click a row** to open the store with exactly that fault (`?chaos-fault=card-input`). The lab collapses to a card that names the broken hypothesis and says where to look, and the page scrolls to the fallback. The last report is kept for the tab's session, per layout.
 - **Buggy / Fixed boundaries** switches the layout (`?layout=fixed`) and keeps the fault or seed, so you can compare one failure under both.
 - **Random chaos with a seed** rolls seeded failures as react-chaos always has (`?chaos=<seed>`).

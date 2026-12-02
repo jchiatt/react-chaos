@@ -528,6 +528,10 @@ code {
   color: #9fe3b9;
 }
 
+.note-escaped {
+  color: #ff8a7a;
+}
+
 .note-unreached {
   color: #ffcf7a;
 }
@@ -702,7 +706,9 @@ code {
 }
 
 .row-violated .mark,
-.row-violated .fault {
+.row-violated .fault,
+.row-escaped .mark,
+.row-escaped .fault {
   color: #ff8a7a;
 }
 
@@ -720,9 +726,16 @@ code {
   color: #a69a8f;
 }
 
-.row-violated .outcome {
+.row-violated .outcome,
+.row-escaped .outcome {
   color: #ff8a7a;
   font-weight: 600;
+}
+
+/* Escaping every boundary always fails: the whole row reads as broken. */
+.matrix .row-escaped .fault,
+.matrix .row-escaped {
+  background: #2e1a16;
 }
 
 .row-contained .outcome {
@@ -802,6 +815,21 @@ code {
 
 .legend p {
   margin: 6px 0 0;
+}
+
+/* A narrow lab, docked on a small laptop or on a phone, tightens the cells. */
+@container (max-width: 420px) {
+  .matrix th,
+  .matrix td {
+    padding: 4px 2px;
+  }
+  .matrix .fault {
+    padding-right: 6px;
+    font-size: 0.8rem;
+  }
+  .matrix .region {
+    height: 100px;
+  }
 }
 
 /* Below this the sticky fault mark carries the outcome. */
@@ -991,9 +1019,9 @@ code {
 }
 
 /* Wide screens: the open lab docks on the right and the store makes room. */
-@media (min-width: 1100px) {
+@media (min-width: 900px) {
   :root {
-    --lab-w: clamp(440px, 37.5vw, 560px);
+    --lab-w: clamp(400px, 37.5vw, 560px);
   }
   .lab {
     top: 20px;
@@ -1053,17 +1081,6 @@ body.lab-collapsed {
   .lab-card {
     right: 12px;
     bottom: 12px;
-  }
-  .matrix th,
-  .matrix td {
-    padding: 4px 2px;
-  }
-  .matrix .fault {
-    padding-right: 6px;
-    font-size: 0.8rem;
-  }
-  .matrix .region {
-    height: 100px;
   }
   .lab-controls .button.primary {
     flex: 1;

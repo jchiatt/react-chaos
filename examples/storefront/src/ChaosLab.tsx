@@ -49,21 +49,27 @@ const isReport = (value: unknown) =>
   typeof value === 'object' &&
   value !== null &&
   Array.isArray((value as BlastRadiusReport).rows) &&
-  typeof (value as BlastRadiusReport).summary === 'object';
+  // A report saved by an older version of the lab lacks `escaped`.
+  typeof (value as BlastRadiusReport).summary?.escaped === 'number';
 
 /** The report's own summary, the same words `formatBlastRadius` prints. */
 function summarize({ summary }: BlastRadiusReport) {
-  return `${summary.contained} of ${summary.faults} faults contained, ${summary.violated} violated, ${summary.unreached} unreached.`;
+  return `${summary.contained} of ${summary.faults} faults contained, ${summary.violated} violated, ${summary.escaped} escaped, ${summary.unreached} unreached.`;
 }
 
 function tone(report: BlastRadiusReport) {
   if (report.ok) return 'ok';
-  return report.summary.violated > 0 ? 'bad' : 'warn';
+  return failed(report) ? 'bad' : 'warn';
 }
+
+/** Faults that broke something, as opposed to proving nothing. */
+const failed = ({ summary }: BlastRadiusReport) =>
+  summary.violated + summary.escaped > 0;
 
 const OUTCOME_MARK: Record<BlastRadiusRow['outcome'], string> = {
   contained: '✓',
   violated: '✗',
+  escaped: '✗',
   unreached: '?',
 };
 
@@ -394,7 +400,7 @@ export function ChaosLab({
           <div className={`verdict ${tone(report)}`}>
             <p>
               <span aria-hidden="true">
-                {report.ok ? '✓ ' : report.summary.violated ? '✗ ' : '? '}
+                {report.ok ? '✓ ' : failed(report) ? '✗ ' : '? '}
               </span>
               {summarize(report)}
             </p>
@@ -487,7 +493,7 @@ function Cell({
 }) {
   if (row.outcome === 'unreached') {
     return (
-      <td title={`“${row.fault}” never fired, so this row proves nothing.`}>
+      <td title={`“${row.fault}” was not reached, so this row proves nothing.`}>
         <span className="dot dot-unreached" aria-hidden="true" />
         <span className="sr-only">{region}: not measured</span>
       </td>
@@ -548,7 +554,7 @@ function Legend() {
           down, should be up
         </li>
         <li>
-          <span className="dot dot-unreached" aria-hidden="true" /> never fired
+          <span className="dot dot-unreached" aria-hidden="true" /> not reached
         </li>
       </ul>
       <p>Click a row to open the store with only that fault.</p>
@@ -629,6 +635,17 @@ function Violations({
   );
 }
 
+const NOTE_OUTCOME: Record<
+  Exclude<BlastRadiusRow['outcome'], 'violated'>,
+  string
+> = {
+  contained: '✓ Contained: every region outside the fault stayed up.',
+  escaped:
+    '✗ Escaped every boundary: nothing caught the error, so the whole store went down.',
+  unreached:
+    '? This fault was not reached in the last sweep, so it proved nothing.',
+};
+
 /**
  * What the chaos now on the page does: for a replay, the fault's verdict from
  * the last sweep and where to look; for a seed, how to read the fallbacks.
@@ -679,22 +696,23 @@ function ChaosNote({
         return (
           <div key={fault}>
             {row ? (
-              row.violations.length > 0 ? (
-                <ul className="note-violations">
-                  {row.violations.map((v) => (
-                    <li key={v.region}>
-                      <span className={`kind kind-${v.kind}`}>{v.kind}</span>{' '}
-                      {v.message}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className={`note-outcome note-${row.outcome}`}>
-                  {row.outcome === 'contained'
-                    ? '✓ Contained: every region outside the fault stayed up.'
-                    : '? This fault never fired in the last sweep, so it proved nothing.'}
-                </p>
-              )
+              <>
+                {row.outcome !== 'violated' && (
+                  <p className={`note-outcome note-${row.outcome}`}>
+                    {NOTE_OUTCOME[row.outcome]}
+                  </p>
+                )}
+                {row.violations.length > 0 && (
+                  <ul className="note-violations">
+                    {row.violations.map((v) => (
+                      <li key={v.region}>
+                        <span className={`kind kind-${v.kind}`}>{v.kind}</span>{' '}
+                        {v.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             ) : planted.length > 0 ? (
               <ul className="note-violations">
                 {planted.map((v) => (

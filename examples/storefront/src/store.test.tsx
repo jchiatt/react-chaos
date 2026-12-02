@@ -30,6 +30,7 @@ describe('blast radius of the storefront', () => {
     const report = await sweepStore('buggy', document.body, { faults: SITES });
     console.info(formatBlastRadius(report));
     expect(report.summary.unreached).toBe(0);
+    expect(report.summary.escaped).toBe(0);
     expect(report.problems).toEqual([]);
     const found = report.violations.map(({ fault, region, kind }) => ({
       fault,
