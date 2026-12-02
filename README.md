@@ -265,7 +265,7 @@ Violations:
     replay: ?chaos-fault=card-input
 ```
 
-A fault that never fired, because its site did not render, is `unreached`. It proves nothing, so it is never counted as contained and the report is not `ok`. Sites that render only after a click are not discovered; list them in `faults` and the report shows whether they were reached. Listing the sites you expect also catches one that quietly stopped rendering. A sweep that finds no sites or no regions is a problem, not a pass.
+A fault that never fired, because its site did not render, is `unreached`. It proves nothing, so it is never counted as contained and the report is not `ok`. Sites that render only after a click are not discovered; list them in `faults` and the report shows whether they were reached. Listing the sites you expect also catches one that quietly stopped rendering. A sweep that finds no sites or no regions, or a mount that is still changing at `timeoutMs`, is a problem, not a pass.
 
 | Option      | Meaning                                                                                                                            |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |

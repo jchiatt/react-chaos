@@ -3,6 +3,8 @@ import {
   lazy,
   StrictMode,
   Suspense,
+  useEffect,
+  useState,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -337,6 +339,50 @@ describe('runBlastRadius', () => {
     expect(report.violations.map((v) => [v.fault, v.region])).toEqual([
       ['card-input', 'pay'],
     ]);
+  });
+
+  // A slow render can make the first poll fire late, after the commit but
+  // before React flushes effects. That poll must not count as quiet.
+  test('a slow first render is not mistaken for a settled app', async () => {
+    function Slow({ children }: { children: ReactNode }) {
+      const until = Date.now() + 120;
+      while (Date.now() < until) {
+        // block, like a cold JIT on a slow CI machine
+      }
+      return <>{children}</>;
+    }
+    const report = await sweep(
+      <Slow>
+        <Shop />
+      </Slow>,
+    );
+    expect(report.problems).toEqual([]);
+    expect(report.regions).toHaveLength(5);
+    expect(report.ok).toBe(true);
+  });
+
+  test('an app that never settles is a problem, not a pass', async () => {
+    function Flicker() {
+      const [on, setOn] = useState(true);
+      useEffect(() => {
+        const timer = setInterval(() => setOn((value) => !value), 5);
+        return () => clearInterval(timer);
+      }, []);
+      return on ? <SteadyState id="flicker" /> : null;
+    }
+    const report = await sweep(
+      <Boundary>
+        <Chaos id="a">
+          <SteadyState id="a" />
+          <Flicker />
+        </Chaos>
+      </Boundary>,
+      { timeoutMs: 100 },
+    );
+    expect(report.problems).toContain(
+      'The app was still changing after 100 ms with no faults; raise timeoutMs.',
+    );
+    expect(report.ok).toBe(false);
   });
 
   test('a custom settle replaces the quiet wait', async () => {

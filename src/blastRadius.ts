@@ -136,6 +136,9 @@ export async function runBlastRadius(
   app: ReactElement,
   options: BlastRadiusOptions,
 ): Promise<BlastRadiusReport> {
+  const quietMs = options.quietMs ?? 50;
+  const timeoutMs = options.timeoutMs ?? 2000;
+  const problems: string[] = [];
   const render = async (faults: readonly string[]) => {
     const recorder = new Recorder(faults);
     const unmount = await options.mount(
@@ -146,13 +149,12 @@ export async function runBlastRadius(
       ),
     );
     try {
-      await (options.settle
-        ? options.settle()
-        : waitForQuiet(
-            recorder,
-            options.quietMs ?? 50,
-            options.timeoutMs ?? 2000,
-          ));
+      if (options.settle) await options.settle();
+      else if (!(await waitForQuiet(recorder, quietMs, timeoutMs))) {
+        problems.push(
+          `The app was still changing after ${timeoutMs} ms ${faults.length ? `with "${faults[0]}" failing` : 'with no faults'}; raise timeoutMs.`,
+        );
+      }
       // Read before unmounting, which takes every region down.
       const up = new Set(
         [...recorder.regions.values()]
@@ -167,7 +169,6 @@ export async function runBlastRadius(
   };
 
   const { recorder: baseline, up: baselineUp } = await render([]);
-  const problems: string[] = [];
   if (baseline.escaped) {
     problems.push(
       `The app crashed with no faults injected: ${describeError(baseline.escaped.error)}`,
@@ -328,24 +329,32 @@ function inTreeOrder<T extends RecordedNode>(
   });
 }
 
+/**
+ * Resolves once no site or region has changed for `quietMs` and for a few
+ * polls in a row, or false at `timeoutMs`. Counting polls matters: after a
+ * slow render the first timer fires late, after the commit but before React
+ * flushes effects, and elapsed time alone would call that quiet.
+ */
 async function waitForQuiet(
   recorder: Recorder,
   quietMs: number,
   timeoutMs: number,
-): Promise<void> {
+): Promise<boolean> {
   const start = Date.now();
   let seen = recorder.version;
   let quietSince = start;
+  let quietPolls = 0;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 10));
     const now = Date.now();
     if (recorder.version !== seen) {
       seen = recorder.version;
       quietSince = now;
-    } else if (now - quietSince >= quietMs) {
-      return;
+      quietPolls = 0;
+    } else if (++quietPolls >= 3 && now - quietSince >= quietMs) {
+      return true;
     }
-    if (now - start >= timeoutMs) return;
+    if (now - start >= timeoutMs) return false;
   }
 }
 
