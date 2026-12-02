@@ -27,7 +27,7 @@ npm install
 | `npm run demo:build` | Builds the demo into `demo/dist` (this is what Netlify deploys).                                                                                                                                                                                                                                    |
 | `npm run format`     | Formats everything with Prettier.                                                                                                                                                                                                                                                                   |
 
-CI runs all of these except `demo` and `format`, on Node 20, 22 and 24, and runs the tests again against React 18. Pull requests need a green CI run.
+CI runs all of these except `demo` and `format`, on Node 20, 22 and 24, and runs the tests again against React 18. It also tests and builds each example in [`examples/`](./examples), which have their own `package.json` and README. Pull requests need a green CI run.
 
 ## Commit messages
 
