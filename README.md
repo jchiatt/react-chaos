@@ -169,11 +169,11 @@ import { Chaos, ChaosProvider } from 'react-chaos';
 </ChaosProvider>;
 ```
 
-## Migrating from 0.1
+## Migrating from 0.1 or 1.0
 
-0.2 changes the API. The 0.1 package on npm could not be installed at all ([#10](https://github.com/jchiatt/react-chaos/issues/10)), so few apps should need to migrate.
+2.0 changes the API. The 2019 releases (1.0.2–1.0.6, then 0.1.0) share the old API; the 0.1 package on npm could not be installed at all ([#10](https://github.com/jchiatt/react-chaos/issues/10)), so few apps should need to migrate.
 
-| 0.1                                                     | 0.2                                                                              |
+| 0.1 / 1.0                                               | 2.0                                                                              |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `import withChaos from 'react-chaos'`                   | `import { withChaos } from 'react-chaos'` (named exports only)                   |
 | `withChaos(C, level, message, runInProduction)`         | `withChaos(C, { level, message, enabled })`                                      |
@@ -184,7 +184,7 @@ import { Chaos, ChaosProvider } from 'react-chaos';
 | Throws `Error`                                          | Throws `ChaosError`, with `seed`, `id` and `probability`                         |
 | Default level 5                                         | Default probability 0.5, or the provider's `probability`                         |
 
-A 0.1 call such as `withChaos(Profile, 3, 'boom')` becomes:
+A 0.1 or 1.0 call such as `withChaos(Profile, 3, 'boom')` becomes:
 
 ```tsx
 <ChaosProvider enabled={import.meta.env.DEV}>
