@@ -1,12 +1,14 @@
 # Storefront: measuring the blast radius
 
-![The Chaos Lab over the storefront, replaying the card-input fault: the card field shows its fallback while the Pay button stays clickable, and the matrix marks three violations](./chaos-lab.png)
+![The Chaos Lab docked beside the storefront, replaying the card-input fault: the card field shows its fallback while the Pay button below it stays clickable, and the matrix marks three violated faults](./chaos-lab.png)
 
-Kiln is a small ceramics shop with a header, a product, reviews, a bag, a checkout and recommendations. Every part is a chaos site, every part users care about is a `<SteadyState>` region, and two error-boundary mistakes are planted in it. react-chaos finds both without being told where they are.
+Kiln is a small ceramics shop with a header, a product, reviews, a bag, a checkout and recommendations. Six of its parts are chaos sites (`avatar`, `product`, `reviews`, `cart-items`, `card-input` and `recommendations`), every part users care about is a `<SteadyState>` region, and two error-boundary mistakes are planted in it. react-chaos finds both without being told where they are.
+
+It shows `runBlastRadius`, which ships in react-chaos 2.1 and later. [Measuring the blast radius](../../README.md#measuring-the-blast-radius) in the main README explains the API, the hypothesis and the report.
 
 ## Run it
 
-From a fresh clone:
+You need Node 20.19 or later (on Node 22, 22.12 or later), the floor of Vite 8 and jsdom. From a fresh clone:
 
 ```sh
 cd examples/storefront
@@ -20,11 +22,12 @@ The example runs react-chaos straight from `../../src`, so it needs nothing buil
 
 ## The Chaos Lab
 
-The dark panel runs `runBlastRadius` in your browser. It mounts the store again and again in a hidden container, once with chaos on and no faults to discover every site and region, then once per site with only that site failing, and paints which regions survived:
+The dark panel runs `runBlastRadius` in your browser. It mounts the store again and again in a hidden container, once with chaos on and no faults to discover every site and region, then once per site with only that site failing, and paints which regions survived. On a wide screen it docks on the right and the store makes room.
 
-- **●** up, **○** down and allowed (the fault was inside it, or a region it requires went down), **red** a broken hypothesis.
-- **Click a row** to open the store with exactly that fault (`?chaos-fault=card-input`), and see the failure for yourself.
-- **Buggy / Fixed boundaries** switches the layout (`?layout=fixed`).
+- **Shape** says what a region did: **●** filled means it stayed up, **○** a ring means it went down. A ring without red is **down, expected**: the fault was inside the region, or a region it requires or sits inside went down. Hover a cell for the reason.
+- **Red with ✗** marks a broken hypothesis: a red **●** stayed up when it should have gone down (`half-alive`), a red **○** went down when it should have stayed up (`spread`). Each row starts with ✓, ✗ or ? for its outcome, so the violated faults stand out even on a phone.
+- **Click a row** to open the store with exactly that fault (`?chaos-fault=card-input`). The lab collapses to a card that names the broken hypothesis and says where to look, and the page scrolls to the fallback. The last report is kept for the tab's session, per layout.
+- **Buggy / Fixed boundaries** switches the layout (`?layout=fixed`) and keeps the fault or seed, so you can compare one failure under both.
 - **Random chaos with a seed** rolls seeded failures as react-chaos always has (`?chaos=<seed>`).
 - **Copy as text** copies the `formatBlastRadius` table.
 
@@ -32,7 +35,7 @@ The dark panel runs `runBlastRadius` in your browser. It mounts the store again 
 
 Both live in [`src/Store.tsx`](./src/Store.tsx), behind `layout === 'buggy'`.
 
-**1. One boundary around the whole sidebar (`spread`).** The order and the recommendations share a column, so they share a boundary. When the recommendations crash, the bag and checkout disappear with them, and when the bag crashes the recommendations go too. The sweep reports `recommendations → cart` and `cart-items → recommendations`: each region went down from a fault outside it. The fix is a boundary each.
+**1. One boundary around the whole sidebar (`spread`).** The order and the recommendations share a column, so they share a boundary. When the recommendations crash, the bag and the checkout disappear with them, and when the bag crashes the recommendations go too. The sweep reports `recommendations → cart` and `cart-items → recommendations`: each region went down from a fault outside it. The fix is a boundary each.
 
 **2. A boundary around the card input alone (`half-alive`).** When the card field crashes, its fallback replaces only the field. The Pay button stays on screen and clickable: the half-working checkout from Brandon Dail's [Fault Tolerance](https://www.brandondail.com/posts/fault-tolerance-react). The region `pay` declares `requires={['card']}`, so the sweep reports `card-input → pay`. The fix is one boundary around the whole payment form.
 

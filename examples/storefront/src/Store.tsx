@@ -268,7 +268,11 @@ function Recommendations({ onAdd }: { onAdd: (product: Product) => void }) {
                 <Pot product={product} size={72} />
                 <span>{product.name}</span>
                 <span className="muted">{money(product.price)}</span>
-                <button className="button small" onClick={() => onAdd(product)}>
+                <button
+                  className="button small"
+                  onClick={() => onAdd(product)}
+                  aria-label={`Add ${product.name} to bag`}
+                >
                   Add
                 </button>
               </li>

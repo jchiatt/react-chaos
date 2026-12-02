@@ -8,7 +8,8 @@
   --clay-dark: #8f3d1d;
   --up: #3f8f62;
   --down: #c9bfb3;
-  --bad: #d43d2f;
+  --bad: #e5483a;
+  --bad-text: #ff6b5a;
   --radius: 16px;
   --shadow: 0 1px 2px #2a242010, 0 8px 24px #2a24200d;
   color: var(--ink);
@@ -60,12 +61,26 @@ code {
   color: var(--muted);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Store */
 
 .store {
   max-width: 1180px;
   margin: 0 auto;
   padding: 0 24px 48px;
+  /* The store lays itself out by its own width, which the docked lab narrows. */
+  container-type: inline-size;
 }
 
 .header {
@@ -358,14 +373,46 @@ code {
   font-size: 1.6rem;
 }
 
+/* The fallback a replay scrolled to. */
+.replay-target {
+  outline: 3px solid var(--clay);
+  outline-offset: 4px;
+  animation: replay-in 1.6s ease-out;
+}
+
+@keyframes replay-in {
+  from {
+    outline-color: #b5532c00;
+    outline-offset: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .replay-target {
+    animation: none;
+  }
+}
+
 /* Chaos Lab */
 
 .lab-toggle,
-.lab {
+.lab,
+.lab-card {
   position: fixed;
   right: 20px;
   bottom: 20px;
   z-index: 10;
+}
+
+.lab :focus-visible,
+.lab-card :focus-visible,
+.lab-toggle:focus-visible {
+  outline: 2px solid #efe8df;
+  outline-offset: 2px;
+}
+
+.lab h2:focus {
+  outline: none;
 }
 
 .lab-toggle {
@@ -382,8 +429,9 @@ code {
 
 .lab {
   width: min(560px, calc(100vw - 40px));
-  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
   overflow: auto;
+  container-type: inline-size;
   padding: 20px;
   border-radius: 20px;
   background: #1d1916;
@@ -392,12 +440,108 @@ code {
   font-size: 14px;
 }
 
-.lab a {
+.lab a,
+.lab-card a {
   color: inherit;
 }
 
-.lab .muted {
+.lab .muted,
+.lab-card .muted {
   color: #a69a8f;
+}
+
+/* Collapsed during chaos: what is failing, and where to look. */
+.lab-card {
+  width: min(400px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #1d1916;
+  color: #efe8df;
+  box-shadow: 0 16px 48px #0005;
+  font-size: 13.5px;
+}
+
+.lab-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lab-card-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.lab-card-layout {
+  display: block;
+  font-weight: 400;
+  font-size: 0.9em;
+}
+
+.lab-card-layout::first-letter {
+  text-transform: uppercase;
+}
+
+.lab-card .button,
+.lab .button {
+  background: #2c2621;
+  border-color: #3d352e;
+  color: inherit;
+  white-space: nowrap;
+}
+
+.lab-card .button:hover,
+.lab .button:hover {
+  border-color: #a69a8f;
+}
+
+.lab-card .button {
+  flex: none;
+}
+
+.lab-intro {
+  margin: 12px 0 0;
+  color: #cfc5ba;
+}
+
+.chaos-note {
+  margin-top: 10px;
+  color: #cfc5ba;
+}
+
+.chaos-note p {
+  margin: 6px 0 0;
+}
+
+.note-violations {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.note-violations li {
+  margin-top: 6px;
+}
+
+.note-contained {
+  color: #9fe3b9;
+}
+
+.note-unreached {
+  color: #ffcf7a;
+}
+
+.note-hint strong {
+  color: #efe8df;
+}
+
+.chaos-note-links {
+  font-size: 0.85em;
+}
+
+.chaos-note-links a {
+  color: #efc6a8;
 }
 
 .lab-header {
@@ -434,10 +578,9 @@ code {
   flex-wrap: wrap;
 }
 
-.lab .button {
-  background: #2c2621;
-  border-color: #3d352e;
-  color: inherit;
+.lab .button[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
 }
 
 .lab .button.primary {
@@ -477,7 +620,7 @@ code {
 
 .matrix th,
 .matrix td {
-  padding: 5px 6px;
+  padding: 5px 4px;
   text-align: center;
 }
 
@@ -489,11 +632,15 @@ code {
   font-size: 0.75rem;
 }
 
-.matrix .region {
+.matrix .region,
+.matrix .outcome-head {
   vertical-align: bottom;
-  height: 110px;
   font-weight: 400;
   color: #cfc5ba;
+}
+
+.matrix .region {
+  height: 110px;
 }
 
 .matrix .region span {
@@ -504,12 +651,28 @@ code {
   font-size: 0.75rem;
 }
 
+.matrix .outcome-head {
+  text-align: right;
+  font-size: 0.75rem;
+  color: #a69a8f;
+}
+
 .matrix tbody tr {
   cursor: pointer;
   border-top: 1px solid #2f2924;
 }
 
-.matrix tbody tr:hover {
+/* The fault column stays put while the regions scroll on narrow screens. */
+.matrix .corner,
+.matrix .fault {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #1d1916;
+}
+
+.matrix tbody tr:hover,
+.matrix tbody tr:hover .fault {
   background: #2c2621;
 }
 
@@ -522,6 +685,33 @@ code {
 
 .matrix .fault a {
   text-decoration: none;
+}
+
+.matrix .fault a:hover {
+  text-decoration: underline;
+}
+
+.matrix .mark {
+  display: inline-block;
+  width: 1.3em;
+  font-weight: 700;
+}
+
+.row-contained .mark {
+  color: #7fd3a1;
+}
+
+.row-violated .mark,
+.row-violated .fault {
+  color: #ff8a7a;
+}
+
+.row-unreached .mark {
+  color: #ffcf7a;
+}
+
+.matrix tr[aria-current] .fault {
+  box-shadow: inset 3px 0 0 var(--clay);
 }
 
 .matrix .outcome {
@@ -539,12 +729,22 @@ code {
   color: #7fd3a1;
 }
 
+.row-unreached .outcome {
+  color: #ffcf7a;
+}
+
+/* Shape says what the region did: filled is up, a ring is down. Red with a
+   cross says it broke the hypothesis, so color is never the only cue. */
 .dot {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   vertical-align: middle;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .dot-up {
@@ -553,16 +753,24 @@ code {
 
 .dot-down {
   background: transparent;
-  box-shadow: inset 0 0 0 2px #6d625a;
+  box-shadow: inset 0 0 0 2px #857a70;
 }
 
-.dot-violation {
+.dot-up.dot-bad {
   background: var(--bad);
-  box-shadow: 0 0 0 3px #d43d2f44;
+  color: #fff;
+  box-shadow: 0 0 0 3px #e5483a40;
+}
+
+.dot-down.dot-bad {
+  color: var(--bad-text);
+  box-shadow:
+    inset 0 0 0 2px var(--bad),
+    0 0 0 3px #e5483a40;
 }
 
 .dot-unreached {
-  background: #4a423b;
+  background: #857a70;
   width: 6px;
   height: 6px;
 }
@@ -573,12 +781,35 @@ code {
   color: #a69a8f;
 }
 
-.legend .dot {
-  margin: 0 2px 0 8px;
+.legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.legend .dot:first-child {
-  margin-left: 0;
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend li[title] {
+  cursor: help;
+}
+
+.legend p {
+  margin: 6px 0 0;
+}
+
+/* Below this the sticky fault mark carries the outcome. */
+@container (max-width: 470px) {
+  .matrix .outcome,
+  .matrix .outcome-head {
+    display: none;
+  }
 }
 
 .verdict {
@@ -590,6 +821,37 @@ code {
   padding: 10px 14px;
   border-radius: 12px;
   font-weight: 600;
+}
+
+.verdict p {
+  margin: 0;
+  text-wrap: balance;
+}
+
+.verdict.warn {
+  background: #3d3016;
+  color: #ffd98a;
+}
+
+.copy-fallback {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  color: #a69a8f;
+  font-size: 0.8rem;
+}
+
+.copy-fallback textarea {
+  font:
+    0.75rem/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid #3d352e;
+  background: #2c2621;
+  color: inherit;
 }
 
 .verdict.ok {
@@ -676,6 +938,21 @@ code {
   margin-top: 14px;
 }
 
+.bugs article + article {
+  margin-top: 14px;
+  padding-top: 2px;
+  border-top: 1px solid #3d352e;
+}
+
+.bugs .violations {
+  margin: 4px 0 6px;
+}
+
+.bugs .violations li {
+  padding: 4px 0;
+  border: 0;
+}
+
 .lab-seed {
   display: flex;
   align-items: flex-end;
@@ -713,19 +990,82 @@ code {
   pointer-events: none;
 }
 
-@media (min-width: 1760px) {
+/* Wide screens: the open lab docks on the right and the store makes room. */
+@media (min-width: 1100px) {
+  :root {
+    --lab-w: clamp(440px, 37.5vw, 560px);
+  }
+  .lab {
+    top: 20px;
+    bottom: auto;
+    width: var(--lab-w);
+  }
   body.lab-open {
-    padding-right: 580px;
+    padding-right: calc(var(--lab-w) + 20px);
   }
 }
 
-@media (max-width: 900px) {
-  .layout,
+/* Room to scroll the end of the store above the collapsed card. */
+body.lab-collapsed {
+  padding-bottom: 200px;
+}
+
+@media (max-width: 500px) {
+  body.lab-collapsed {
+    padding-bottom: 300px;
+  }
+}
+
+@container (max-width: 860px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container (min-width: 600px) and (max-width: 860px) {
+  .aside {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@container (max-width: 640px) {
   .product,
   .reviews {
     grid-template-columns: 1fr;
   }
+}
+
+@container (max-width: 700px) {
   .nav {
     display: none;
+  }
+}
+
+@media (max-width: 500px) {
+  .lab {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 16px 14px;
+  }
+  .lab-toggle,
+  .lab-card {
+    right: 12px;
+    bottom: 12px;
+  }
+  .matrix th,
+  .matrix td {
+    padding: 4px 2px;
+  }
+  .matrix .fault {
+    padding-right: 6px;
+    font-size: 0.8rem;
+  }
+  .matrix .region {
+    height: 100px;
+  }
+  .lab-controls .button.primary {
+    flex: 1;
   }
 }
