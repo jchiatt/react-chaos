@@ -1,3 +1,4 @@
+import * as React from 'react';
 import {
   Component,
   createElement,
@@ -66,10 +67,11 @@ export interface BlastRadiusRow {
   /**
    * - `contained`: the fault reached the screen and every hypothesis held.
    * - `violated`: the fault reached the screen and a hypothesis broke.
-   * - `escaped`: no boundary in the app caught the error, so the whole app
-   *   went down. Always a failure, whatever the regions did.
-   * - `unreached`: nothing committed shows the fault reached the screen, so
-   *   this row proves nothing. It is never counted as a pass.
+   * - `escaped`: no boundary in the app caught the injected error, so the
+   *   whole app went down. Always a failure, whatever the regions did.
+   * - `unreached`: the fault had no site on screen to inject into, nothing
+   *   committed shows it reached the screen, or an unrelated error escaped
+   *   while it was failing. The row proves nothing and never passes.
    */
   outcome: 'contained' | 'violated' | 'escaped' | 'unreached';
   /** Region id to `up` or `down` once the app settled with this fault. */
@@ -132,7 +134,10 @@ export async function runBlastRadius(
 ): Promise<BlastRadiusReport> {
   const quietMs = options.quietMs ?? 50;
   const timeoutMs = options.timeoutMs ?? 2000;
-  const problems: string[] = [];
+  const problemSet = new Set<string>();
+  const problems = {
+    push: (problem: string) => void problemSet.add(problem),
+  };
   const settle = async (recorder: Recorder, when: string) => {
     if (options.settle) await options.settle();
     else if (!(await waitForQuiet(recorder, quietMs, timeoutMs))) {
@@ -164,14 +169,16 @@ export async function runBlastRadius(
     return {
       recorder,
       sites: [...recorder.sites],
-      regions: [...recorder.regions],
+      regions: [...recorder.regions.values()],
     };
   });
-  if (baseline.recorder.escaped) {
+  const [crash] = baseline.recorder.escapes;
+  if (crash) {
     problems.push(
-      `The app crashed with no faults injected: ${describeError(baseline.recorder.escaped.error)}`,
+      `The app crashed with no faults injected: ${describeError(crash.error)}`,
     );
   }
+  checkUnique(baseline.regions, problems);
   const sites = idsInTreeOrder(baseline.sites, 'site', baseline.recorder);
   const regionIds = idsInTreeOrder(
     baseline.regions,
@@ -212,26 +219,41 @@ export async function runBlastRadius(
   for (const fault of faults) {
     const row = await mount(async (recorder) => {
       await settle(recorder, `before "${fault}" was injected`);
-      if (recorder.escaped) {
+      const [crash] = recorder.escapes;
+      if (crash) {
         problems.push(
-          `The app crashed before "${fault}" was injected: ${describeError(recorder.escaped.error)}`,
+          `The app crashed before "${fault}" was injected: ${describeError(crash.error)}`,
         );
       }
-      // The steady state this fault lands on: each region instance on screen.
-      const before = [...recorder.regions];
+      // The steady state this fault lands on: each region on screen, with
+      // its scope and requires as they were.
+      const before = [...recorder.regions.values()];
+      checkUnique(before, problems);
       const missing = regionIds.filter(
         (id) => !before.some((region) => region.id === id),
       );
-      if (missing.length && !recorder.escaped) {
+      if (missing.length && !crash) {
         problems.push(
           `Before "${fault}" was injected, "${missing.join('", "')}" was not up as in the baseline, so it was not judged.`,
         );
       }
-      recorder.inject(fault);
-      await settle(recorder, `with "${fault}" failing`);
-      const gone = before.filter((region) => !recorder.regions.has(region));
-      const escaped = recorder.escaped?.afterFault === true;
-      const reached = escaped || recorder.confirmed.length > 0;
+      // A fault with no site on screen is not injected, so a site that
+      // mounts later renders as usual and the row stays unreached.
+      const injected = inject(recorder, fault);
+      if (injected) await settle(recorder, `with "${fault}" failing`);
+      const gone = before.filter(
+        (region) => !recorder.regions.has(region.token),
+      );
+      const after = recorder.escapes.filter((e) => e.afterFault);
+      const stray = after.find((e) => !e.injected);
+      if (stray) {
+        problems.push(
+          `While "${fault}" was failing, an error that is not the injected fault escaped every boundary, so the row was not judged: ${describeError(stray.error)}`,
+        );
+      }
+      const escaped = after.some((e) => e.injected);
+      const reached =
+        injected && !stray && (escaped || recorder.confirmed.length > 0);
       const down = new Set([...missing, ...gone.map((region) => region.id)]);
       const violations = reached
         ? judge(fault, before, gone, recorder.confirmed).sort(
@@ -270,22 +292,57 @@ export async function runBlastRadius(
   };
   return {
     ok:
-      problems.length === 0 &&
+      problemSet.size === 0 &&
       summary.faults > 0 &&
       summary.contained === summary.faults,
     sites,
     regions,
-    problems,
+    problems: [...problemSet],
     rows,
     violations: rows.flatMap((row) => row.violations),
     summary,
   };
 }
 
+/** Region ids must be unique on screen, so each loss has one name. */
+function checkUnique(
+  regions: LiveRegion[],
+  problems: { push(problem: string): void },
+): void {
+  const counts = new Map<string, number>();
+  for (const { id } of regions) counts.set(id, (counts.get(id) ?? 0) + 1);
+  for (const [id, count] of counts) {
+    if (count > 1) {
+      problems.push(
+        `The region id "${id}" is on screen ${count} times; give each region its own id.`,
+      );
+    }
+  }
+}
+
+/**
+ * Injects `fault`. Under a test runner that sets IS_REACT_ACT_ENVIRONMENT,
+ * the synchronous injection runs inside React's `act`, so the update it
+ * causes does not warn. Returns false when no site of `fault` is on screen.
+ */
+function inject(recorder: Recorder, fault: string): boolean {
+  const { act } = React as { act?: (callback: () => void) => unknown };
+  const testing = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: unknown })
+    .IS_REACT_ACT_ENVIRONMENT;
+  if (testing !== true || typeof act !== 'function') {
+    return recorder.inject(fault);
+  }
+  let injected = false;
+  act(() => {
+    injected = recorder.inject(fault);
+  });
+  return injected;
+}
+
 /**
  * Judges one fault against the regions that were on screen before it.
  *
- * A region instance may go down when it has the fault's id, holds the place
+ * A region may go down when it has the fault's id, holds the place
  * the fault was thrown, or sits inside the fault's site; and, from there, when
  * a region it sits inside or requires went down as allowed. Any other loss is
  * `spread`, reported once at its source. A region that stayed

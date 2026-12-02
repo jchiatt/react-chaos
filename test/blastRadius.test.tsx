@@ -345,6 +345,25 @@ describe('runBlastRadius', () => {
     ]);
   });
 
+  test('with React Testing Library, injecting a fault does not warn about act', async () => {
+    // RTL sets this itself only when the test runner has globals.
+    const global = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = global.IS_REACT_ACT_ENVIRONMENT;
+    global.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      await runBlastRadius(<Shop />, {
+        mount: (element) => render(element),
+        quietMs: 20,
+      });
+    } finally {
+      global.IS_REACT_ACT_ENVIRONMENT = before;
+    }
+    const warnings = vi
+      .mocked(console.error)
+      .mock.calls.filter((args) => String(args[0]).includes('act('));
+    expect(warnings).toEqual([]);
+  });
+
   // A slow render can make the first poll fire late, after the commit but
   // before React flushes effects. That poll must not count as quiet.
   test('a slow first render is not mistaken for a settled app', async () => {
@@ -895,6 +914,149 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
     );
     expect(report.problems).toContain(
       'The app was still changing after 250 ms with "retry" failing; raise timeoutMs.',
+    );
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region whose requires change after the fault is judged by what it was, and stays up', async () => {
+    // The card boundary tells its parent it caught, and Pay's requires grow.
+    // The same Pay stays on screen: it is up, and half-alive.
+    class Notify extends Component<
+      { notify: () => void; children?: ReactNode },
+      { failed: boolean }
+    > {
+      override state = { failed: false };
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      override componentDidCatch() {
+        this.props.notify();
+      }
+      override render() {
+        return this.state.failed ? 'fallback' : this.props.children;
+      }
+    }
+    function Page() {
+      const [failed, setFailed] = useState(false);
+      return (
+        <>
+          <SteadyState id="nav">nav</SteadyState>
+          <Notify notify={() => setFailed(true)}>
+            <SteadyState id="card">
+              <Chaos id="x">card</Chaos>
+            </SteadyState>
+          </Notify>
+          <SteadyState id="pay" requires={failed ? ['card', 'nav'] : ['card']}>
+            <button>pay</button>
+          </SteadyState>
+        </>
+      );
+    }
+    const report = await sweep(<Page />);
+    const row = rowOf(report, 'x');
+    expect(row.regions).toEqual({ nav: 'up', card: 'down', pay: 'up' });
+    expect(row.violations.map((v) => [v.region, v.kind])).toEqual([
+      ['pay', 'half-alive'],
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a repeated region id is a problem, so no copy hides behind another', async () => {
+    const panels = await sweep(
+      <Catch>
+        <SteadyState id="panel">
+          <Chaos id="price">P</Chaos>
+        </SteadyState>
+        <SteadyState id="panel">bare unrelated panel</SteadyState>
+      </Catch>,
+    );
+    expect(panels.problems).toContain(
+      'The region id "panel" is on screen 2 times; give each region its own id.',
+    );
+    expect(panels.ok).toBe(false);
+    const pays = await sweep(
+      <>
+        <Catch>
+          <SteadyState id="card">
+            <Chaos id="x">card</Chaos>
+          </SteadyState>
+          <SteadyState id="pay" requires={['card']}>
+            pay one
+          </SteadyState>
+        </Catch>
+        <SteadyState id="pay" requires={['card']}>
+          pay two
+        </SteadyState>
+      </>,
+    );
+    expect(pays.problems).toContain(
+      'The region id "pay" is on screen 2 times; give each region its own id.',
+    );
+    expect(pays.ok).toBe(false);
+  });
+
+  test('a requested fault with nothing on screen is not injected, and a later crash is not blamed on it', async () => {
+    let update: (state: string) => void = () => {};
+    function AsyncPage() {
+      const [state, setState] = useState('ok');
+      update = setState;
+      if (state === 'crash') throw new Error('session expired');
+      return (
+        <>
+          <SteadyState id="page">page</SteadyState>
+          <Catch>
+            <Chaos id="x">x</Chaos>
+          </Catch>
+          {state === 'late' && <Chaos id="missing">later</Chaos>}
+        </>
+      );
+    }
+    for (const why of ['crash', 'late']) {
+      let settles = 0;
+      const report = await sweep(<AsyncPage />, {
+        faults: ['missing'],
+        settle: async () => {
+          if (++settles === 5) update(why);
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        },
+      });
+      expect(rowOf(report, 'missing')).toMatchObject({
+        outcome: 'unreached',
+        violations: [],
+      });
+      expect(report.summary.escaped).toBe(0);
+    }
+  });
+
+  test('an unrelated error that escapes after the fault is a problem, not an escape', async () => {
+    let update: (state: string) => void = () => {};
+    function AsyncPage() {
+      const [state, setState] = useState('ok');
+      update = setState;
+      if (state === 'crash') throw new Error('session expired');
+      return (
+        <>
+          <SteadyState id="page">page</SteadyState>
+          <Catch>
+            <SteadyState id="widget">
+              <Chaos id="x">x</Chaos>
+            </SteadyState>
+          </Catch>
+        </>
+      );
+    }
+    let settles = 0;
+    const report = await sweep(<AsyncPage />, {
+      // Discovery, then before and after "x": crash while "x" is failing.
+      settle: async () => {
+        if (++settles === 3) update('crash');
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      },
+    });
+    expect(rowOf(report, 'x').outcome).not.toBe('escaped');
+    expect(rowOf(report, 'x').violations).toEqual([]);
+    expect(report.problems).toContain(
+      'While "x" was failing, an error that is not the injected fault escaped every boundary, so the row was not judged: Error: session expired',
     );
     expect(report.ok).toBe(false);
   });

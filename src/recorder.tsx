@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { ChaosContext, type Sweep } from './context';
+import { ChaosContext, ChaosError, type Sweep } from './context';
 
 /** One enclosing chaos site or steady region, outermost first. */
 export interface ScopeEntry {
@@ -27,6 +27,8 @@ export interface LiveRegion {
   id: string;
   scope: Scope;
   requires: readonly string[];
+  /** One per mounted region, kept while its scope or `requires` change. */
+  token: object;
 }
 
 /** The sites and regions around a component during a sweep. */
@@ -43,11 +45,19 @@ export class Recorder implements Sweep {
   /** The one id made to fail, once injected. */
   fault: string | undefined;
   readonly sites = new Set<LiveSite>();
-  readonly regions = new Set<LiveRegion>();
+  /** Mounted regions by token, each with its latest registration. */
+  readonly regions = new Map<object, LiveRegion>();
   /** Scopes of fault instances that threw on screen and were then removed by a commit. */
   readonly confirmed: Scope[] = [];
-  /** An error no boundary in the app caught. */
-  escaped: { error: unknown; afterFault: boolean } | undefined;
+  /**
+   * Errors no boundary in the app caught. `injected` when it is the fault
+   * the sweep injected: a targeted ChaosError with its id.
+   */
+  readonly escapes: Array<{
+    error: unknown;
+    afterFault: boolean;
+    injected: boolean;
+  }> = [];
   /** Bumped on every change, so a wait can tell when the app has settled. */
   version = 0;
   /** First commit of each id, used only to print the report in tree order. */
@@ -57,11 +67,17 @@ export class Recorder implements Sweep {
   private readonly threw = new WeakSet<object>();
   private readonly listeners = new Set<() => void>();
 
-  /** Fails `fault` from now on; the sites with its id re-render and throw. */
-  inject(fault: string): void {
+  /**
+   * Fails `fault` from now on, so the sites on screen with its id re-render
+   * and throw. Returns false, injecting nothing, when no such site is on
+   * screen.
+   */
+  inject(fault: string): boolean {
+    if (![...this.sites].some((site) => site.id === fault)) return false;
     this.fault = fault;
     this.version++;
     for (const listener of [...this.listeners]) listener();
+    return true;
   }
 
   useSite(id: string, enabled: boolean | undefined): boolean {
@@ -93,18 +109,32 @@ export class Recorder implements Sweep {
     if (id === this.fault) this.threw.add(instance);
   }
 
-  region(id: string, scope: Scope, requires: readonly string[]): () => void {
-    const region = { id, scope, requires };
-    this.regions.add(region);
+  region(
+    id: string,
+    scope: Scope,
+    requires: readonly string[],
+    token: object,
+  ): () => void {
+    const region = { id, scope, requires, token };
+    this.regions.set(token, region);
     this.saw('region', id);
     return () => {
-      this.regions.delete(region);
+      // A new scope or `requires` re-registers the same token right after;
+      // only unmounting leaves it out.
+      if (this.regions.get(token) === region) this.regions.delete(token);
       this.version++;
     };
   }
 
   escape(error: unknown): void {
-    this.escaped ??= { error, afterFault: this.fault !== undefined };
+    this.escapes.push({
+      error,
+      afterFault: this.fault !== undefined,
+      injected:
+        error instanceof ChaosError &&
+        error.targeted &&
+        error.id === this.fault,
+    });
     this.version++;
   }
 
@@ -174,6 +204,7 @@ function Region({
 }): ReactElement {
   const recorder = useRecorder();
   const scope = useContext(ScopeContext);
+  const [token] = useState(() => ({}));
   const requiresKey = (requires ?? []).join('\u0000');
   // Registers what is committed now: a new scope or `requires` replaces the
   // old registration, and unmounting removes it.
@@ -183,8 +214,9 @@ function Region({
         id,
         scope,
         requiresKey ? requiresKey.split('\u0000') : [],
+        token,
       ),
-    [recorder, id, scope, requiresKey],
+    [recorder, id, scope, requiresKey, token],
   );
   return <Inside scope={scope} kind="region" id={id} children={children} />;
 }
