@@ -237,12 +237,12 @@ The app has settled when, for `quietMs`, no site or region has mounted or unmoun
 
 These are the whole contract.
 
-- **Reached.** A fault counts only with committed evidence: an instance of its site that was on screen threw it and a commit then removed that instance, as a boundary does when it swaps in its fallback, or the error escaped every boundary. A throw in render work React threw away, such as a transition it abandoned, proves nothing. A fault without evidence is `unreached`.
-- **Down.** A region is down when an instance of it that was on screen before the fault is gone after it.
+- **Reached.** The sweep injects a fault only when a site with its id is on screen; otherwise the row is `unreached`, even if the site mounts later. An injected fault counts only with committed evidence: an instance of its site that was on screen threw it and a commit then removed that instance, as a boundary does when it swaps in its fallback, or the injected error itself (a `ChaosError` with `targeted: true` and the fault's id) escaped every boundary. A throw in render work React threw away, such as a transition it abandoned, proves nothing. A fault without evidence is `unreached`.
+- **Down.** A region is down when it was on screen before the fault and has unmounted after it. Region ids are unique on screen, and a region keeps the scope and `requires` it had before the fault: changing them later is not unmounting.
 - **Allowed.** A region may go down when it has the fault's id, holds an instance of the site that threw, or sits inside the fault's site; and, from there, when a region it sits inside or `requires` went down as allowed. Nothing else gives permission: an unrelated region that went down never excuses another.
 - **Spread.** Any other region that went down. Each loss is reported once, at its source: a lost region that sits inside, or requires, another lost region is not reported separately, unless the two lead back to each other.
 - **Half-alive.** A region that stayed up while a region it `requires` went down: Dail's half-working checkout, whose Pay button stayed on screen after the card input crashed. A boundary is too low.
-- **Escaped.** No boundary in the app caught the error, so the whole app went down. That fails on its own, whatever the regions did.
+- **Escaped.** No boundary in the app caught the injected error, so the whole app went down. That fails on its own, whatever the regions did. Any other error that escapes while a fault is failing is a problem with the experiment, and that row is not judged.
 
 Each row's `outcome` is `contained` (reached, no violation), `violated`, `escaped` or `unreached`. The report is `ok` only when every row is `contained` and the experiment had no problems.
 
@@ -285,7 +285,7 @@ Violations:
     replay: ?chaos-fault=card-input
 ```
 
-An `unreached` row proves nothing, so it is never counted as contained and the report is not `ok`. Sites that render only after a click are not discovered; list them in `faults` and the report shows whether they were reached. Listing the sites you expect also catches one that quietly stopped rendering. A sweep that finds no sites or no regions, an app that is still changing at `timeoutMs`, or a region that was up in discovery but not before a fault, is a problem, not a pass.
+An `unreached` row proves nothing, so it is never counted as contained and the report is not `ok`. Sites that render only after a click are not discovered; list them in `faults` and the report shows whether they were reached. Listing the sites you expect also catches one that quietly stopped rendering. A sweep that finds no sites or no regions, a region id on screen more than once, an app that is still changing at `timeoutMs`, a region that was up in discovery but not before a fault, or an unrelated error escaping while a fault is failing, is a problem, not a pass.
 
 | Option      | Meaning                                                                                                                            |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -293,7 +293,7 @@ An `unreached` row proves nothing, so it is never counted as contained and the r
 | `faults`    | Fault ids to inject besides the discovered sites.                                                                                  |
 | `quietMs`   | How long nothing may change before the app counts as settled. Default 50.                                                          |
 | `timeoutMs` | The longest one wait for the app to settle may take. Default 2000.                                                                 |
-| `settle`    | Your own wait, instead of `quietMs`. It runs after discovery's mount, and before and after each fault.                             |
+| `settle`    | Your own wait, instead of `quietMs`. It runs after discovery's mount, before each fault, and after each fault it injects.          |
 | `onRow`     | Called with each row as it finishes, for progress.                                                                                 |
 
 In a browser, give each mount its own `createRoot` in a container attached to the page but out of sight. The [storefront example](./examples/storefront) runs the sweep live in its Chaos Lab panel, in an off-screen, `inert` host, and again headless in Vitest.
@@ -328,10 +328,10 @@ A targeted `ChaosError` has `targeted: true`. A replay fails the site from its f
 - Pass the app to `runBlastRadius` with or without your own `ChaosProvider`: the sweep turns every site on and decides which one fails, whatever the providers inside say. A site with its own `enabled={false}` stays off and is not discovered.
 - `useChaos` cannot see what its component renders, so a region inside a component that calls `useChaos` looks like it sits outside that site. Give the region the site's id, or use `<Chaos>` or `withChaos`, which do tell the regions below them.
 - Only render errors are injected, the kind error boundaries catch. Event handlers, effects and async code are not.
-- The fault lands as an urgent update on what is on screen. A site that mounts only later is not reached. When the fallback that catches it suspends inside a Suspense boundary already on screen, React hides the old content instead of removing it, so the row is `unreached`.
+- The fault lands as an urgent update on what is on screen. A site that mounts only later is not reached. Under a test runner that sets `IS_REACT_ACT_ENVIRONMENT`, the injection runs inside React's `act`; do not wrap the whole sweep in `act`, which holds back the effects the sweep waits for. When the fallback that catches it suspends inside a Suspense boundary already on screen, React hides the old content instead of removing it, so the row is `unreached`.
 - Suspense works when the sweep waits long enough. React keeps a fallback on screen for up to 300 ms in React 19 (500 ms in 18) after it appears, so an app that suspends needs `quietMs` of about 400 (600 for React 18), or its own `settle`.
 - The default wait uses real timers; with fake timers, pass `settle`.
-- Repeated ids share one decision: every instance of a site fails together. Each instance of a region is judged on its own.
+- Site ids may repeat: every instance of a site shares one decision and fails together. Region ids may not: give each region on screen its own id, such as `` `item-${id}` ``.
 
 ## Migrating from 0.1 or 1.0
 
