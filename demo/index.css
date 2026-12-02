@@ -1,7 +1,4 @@
 .button {
-  position: absolute;
-  top: 2rem;
-  left: 1rem;
   width: 180px;
   padding: 1rem;
   background-color: palevioletred;
@@ -28,8 +25,7 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  height: calc(100vh - 8rem);
-  width: 100vw;
+  flex-wrap: wrap;
 }
 
 .container {
@@ -46,8 +42,8 @@
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  width: 480px;
-  height: 480px;
+  width: 360px;
+  height: 360px;
   margin: 1rem;
   padding: 0.5rem;
   font-size: 1.5rem;
@@ -63,4 +59,30 @@
 
 .three {
   background-color: peachpuff;
+}
+
+.header p {
+  font-size: 1rem;
+  text-transform: none;
+}
+
+.child h2 {
+  font-family: monospace;
+  font-size: 1rem;
+}
+
+.fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background-color: yellow;
+  color: #333;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.fallback small {
+  font-size: 0.9rem;
+  font-weight: 400;
 }

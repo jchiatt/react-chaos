@@ -1,0 +1,6 @@
+# Demo site: https://react-chaos.netlify.app/
+# Build from the repository root (the 2019 site was set up with base "demo").
+[build]
+  base = "/"
+  command = "npm run demo:build"
+  publish = "demo/dist"
