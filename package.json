@@ -110,6 +110,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-error-boundary": "^6.1.6",
+    "react-hook-form": "^7.92.0",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "valibot": "^1.5.0",

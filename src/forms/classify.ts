@@ -33,11 +33,28 @@ export interface Observation {
   crash?: string;
 }
 
-/** One payload key that differs from what the contract says it should hold. */
+/**
+ * One payload key that differs from the contract: a different value, a key
+ * the form left out, or a key the contract does not have. A key whose value
+ * is `undefined` counts as absent, as in JSON.
+ */
 export interface PayloadMismatch {
   key: string;
   sent: unknown;
   expected: unknown;
+  /** `extra`: only the payload has it; `missing`: only the contract has it. */
+  presence?: 'extra' | 'missing';
+}
+
+/** How one payload mismatch reads in a message. */
+export function describeMismatch(m: PayloadMismatch): string {
+  if (m.presence === 'extra') {
+    return `the form submitted ${show(m.sent)} for "${m.key}", which the contract does not have`;
+  }
+  if (m.presence === 'missing') {
+    return `the form left out "${m.key}", which the contract says is ${show(m.expected)}`;
+  }
+  return `the form submitted ${show(m.sent)} for "${m.key}", but the contract says ${show(m.expected)}`;
 }
 
 export type Judgement = Pick<
@@ -370,12 +387,7 @@ export function classify(o: Observation): Judgement {
         keys.length === 1 && keys[0] === o.field
           ? "the payload differs from the schema's value"
           : `editing it changes ${keys.map((k) => `"${k}"`).join(', ')} in the payload`,
-        o.mismatches
-          .map(
-            (m) =>
-              `the form submitted ${show(m.sent)} for "${m.key}", but the contract says ${show(m.expected)}`,
-          )
-          .join('; '),
+        o.mismatches.map(describeMismatch).join('; '),
       );
     }
     if (o.suspect && isSuspect(o.suspect, domVerdict, o.emptyRejected, o.dom)) {

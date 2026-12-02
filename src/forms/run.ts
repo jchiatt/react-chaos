@@ -1,5 +1,11 @@
 import { hash } from '../shouldFail';
-import { classify, same, show, type PayloadMismatch } from './classify';
+import {
+  classify,
+  describeMismatch,
+  same,
+  show,
+  type PayloadMismatch,
+} from './classify';
 import { casesFor, LONGEST_BOUNDARY, type PlannedCase } from './corpus';
 import {
   findElement,
@@ -53,50 +59,125 @@ function firstLine(error: unknown): string {
 
 let runs = 0;
 
+/** One run's stake in the shared submit guard. */
+interface GuardedRun {
+  /** Whether a form belongs to this run (it holds the run's tags). */
+  owns(form: HTMLFormElement): boolean;
+  /** Native submissions from this run's forms, which the guard blocked. */
+  native: string[];
+}
+
 /**
- * Keeps every native form submission on the page for the whole run: a form
- * with an `action` must never POST or navigate because it was fuzzed. Each
- * submit event's default is prevented before any app listener runs, and the
- * guard records whether the app prevented it too. `form.submit()`, which
- * fires no event, is stubbed the same way.
+ * The submit guard, shared by every run in the document: installed when the
+ * first run starts and restored exactly once, when the last run ends, so
+ * overlapping runs never restore each other's stubs.
  */
-function guardNativeSubmits() {
-  const native: string[] = [];
-  const describe = (form: HTMLFormElement) =>
-    `${(form.getAttribute('method') ?? 'get').toUpperCase()} to ${form.getAttribute('action') ?? 'the page itself'}`;
-  const onSubmit = (event: Event) => {
-    const prevent = event.preventDefault.bind(event);
-    let handled = false;
-    Object.defineProperty(event, 'preventDefault', {
-      configurable: true,
-      value: () => {
-        handled = true;
-        prevent();
-      },
+const guard = {
+  runs: new Set<GuardedRun>(),
+  release: undefined as (() => void) | undefined,
+};
+
+function joinGuard(run: GuardedRun): () => void {
+  if (guard.runs.size === 0) guard.release = installGuard();
+  guard.runs.add(run);
+  return () => {
+    if (!guard.runs.delete(run) || guard.runs.size > 0) return;
+    guard.release?.();
+    guard.release = undefined;
+  };
+}
+
+function describeSubmit(
+  form: HTMLFormElement,
+  submitter?: HTMLElement | null,
+): string {
+  const method =
+    submitter?.getAttribute('formmethod') ??
+    form.getAttribute('method') ??
+    'get';
+  const action =
+    submitter?.getAttribute('formaction') ??
+    form.getAttribute('action') ??
+    'the page itself';
+  return `${method.toUpperCase()} to ${action}`;
+}
+
+/**
+ * Keeps every native form submission on the page: a form with an `action`
+ * must never POST or navigate because it was fuzzed. The app's own listeners
+ * see the submit event as they always do, uncancelled, so React client
+ * actions and handlers that check `defaultPrevented` work. A window listener
+ * in the bubble phase, after React's root listener, then cancels whatever
+ * nobody cancelled and records it. An app that stops propagation would skip
+ * that listener, so stopping an uncancelled submit cancels it on the spot.
+ * `form.submit()`, which fires no event, is stubbed.
+ */
+function installGuard(): () => void {
+  const prevent = (event: Event) => Event.prototype.preventDefault.call(event);
+  const state = new WeakMap<Event, { app: boolean; ours: boolean }>();
+  const ownersOf = (form: HTMLFormElement) =>
+    [...guard.runs].filter((run) => run.owns(form));
+
+  const capture = (event: Event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const seen = { app: false, ours: false };
+    state.set(event, seen);
+    const define = (name: string, value: () => void) =>
+      Object.defineProperty(event, name, { configurable: true, value });
+    define('preventDefault', () => {
+      seen.app = true;
+      prevent(event);
     });
-    prevent();
-    // After every listener has run, including React's at the root.
-    const form = event.target as HTMLFormElement;
+    for (const name of [
+      'stopPropagation',
+      'stopImmediatePropagation',
+    ] as const) {
+      const stop = Event.prototype[name];
+      define(name, () => {
+        stop.call(event);
+        if (!event.defaultPrevented) {
+          seen.ours = true;
+          prevent(event);
+        }
+      });
+    }
+    const owners = ownersOf(form);
+    const what = describeSubmit(form, (event as SubmitEvent).submitter);
+    // After every listener has run: was it the app that cancelled?
     setTimeout(() => {
-      if (!handled) native.push(describe(form));
+      if (seen.ours && !seen.app)
+        for (const run of owners) run.native.push(what);
     });
   };
-  window.addEventListener('submit', onSubmit, true);
+  const bubble = (event: Event) => {
+    const seen = state.get(event);
+    if (!seen) return;
+    if (!event.defaultPrevented) {
+      seen.ours = true;
+      prevent(event);
+    } else if (!seen.ours) {
+      seen.app = true; // cancelled some other way, such as returnValue
+    }
+  };
+  window.addEventListener('submit', capture, true);
+  window.addEventListener('submit', bubble);
+
   const proto = HTMLFormElement.prototype;
   const submit = Object.getOwnPropertyDescriptor(proto, 'submit')!;
   Object.defineProperty(proto, 'submit', {
     configurable: true,
     writable: true,
     value(this: HTMLFormElement) {
-      native.push(`${describe(this)} through form.submit()`);
+      for (const run of ownersOf(this)) {
+        run.native.push(`${describeSubmit(this)} through form.submit()`);
+      }
     },
   });
-  return {
-    native,
-    release() {
-      window.removeEventListener('submit', onSubmit, true);
-      Object.defineProperty(proto, 'submit', submit);
-    },
+  return () => {
+    window.removeEventListener('submit', capture, true);
+    window.removeEventListener('submit', bubble);
+    Object.defineProperty(proto, 'submit', submit);
   };
 }
 
@@ -195,11 +276,15 @@ export async function fuzzForm(
   }
 
   const run = String(++runs);
-  const guard = guardNativeSubmits();
+  const native: string[] = [];
+  const leave = joinGuard({
+    native,
+    owns: (form) => form.querySelector(`[${ATTRIBUTE}^="${run}:"]`) !== null,
+  });
   try {
-    return await fuzz(options, run, guard.native);
+    return await fuzz(options, run, native);
   } finally {
-    guard.release();
+    leave();
     for (const el of document.querySelectorAll(`[${ATTRIBUTE}^="${run}:"]`)) {
       el.removeAttribute(ATTRIBUTE);
     }
@@ -517,7 +602,7 @@ async function fuzz(
     // The payload contract is fixed by the options, never guessed from the baseline.
     for (const m of mismatches(payload, contract(check.values, parsed))) {
       problems.push(
-        `At the baseline the form submitted ${show(m.sent)} for "${m.key}", but the ${options.payload === 'raw' ? "form's text" : "schema's output"} is ${show(m.expected)}. Make \`sent\` return what the form submitted${options.payload === 'raw' ? '' : ", or pass `payload: 'raw'` if it submits the text as typed"}.`,
+        `At the baseline, ${describeMismatch(m)} (the contract is the ${options.payload === 'raw' ? "form's text" : "schema's output"}). Make \`sent\` return what the form submitted${options.payload === 'raw' ? '' : ", pass `payload: 'raw'` if it submits the text as typed"}, or \`ignore\` keys the contract does not cover.`,
       );
     }
     for (const field of reached) {
@@ -546,9 +631,27 @@ async function fuzz(
     const sent = (
       typeof payload === 'object' && payload !== null ? payload : {}
     ) as Record<string, unknown>;
-    return Object.keys(expected)
-      .filter((key) => !ignore.has(key) && !same(sent[key], expected[key]))
-      .map((key) => ({ key, sent: sent[key], expected: expected[key] }));
+    // Both sides' keys: a key the form adds is as wrong as one it drops.
+    const has = (object: Record<string, unknown>, key: string) =>
+      Object.prototype.hasOwnProperty.call(object, key) &&
+      object[key] !== undefined;
+    const keys = new Set([...Object.keys(expected), ...Object.keys(sent)]);
+    const found: PayloadMismatch[] = [];
+    for (const key of keys) {
+      if (ignore.has(key)) continue;
+      const inSent = has(sent, key);
+      const inExpected = has(expected, key);
+      if (!inSent && !inExpected) continue;
+      if (inSent && inExpected && same(sent[key], expected[key])) continue;
+      found.push({
+        key,
+        sent: sent[key],
+        expected: expected[key],
+        ...(inSent && !inExpected ? { presence: 'extra' as const } : {}),
+        ...(!inSent && inExpected ? { presence: 'missing' as const } : {}),
+      });
+    }
+    return found;
   }
 
   function emptyBaseline(): Baseline {

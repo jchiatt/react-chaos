@@ -284,6 +284,19 @@ describe('classify', () => {
         }),
       ]);
     });
+    it('names keys the form added or left out', () => {
+      const j = classify(
+        observe({
+          mismatches: [
+            { key: 'debug', sent: 'x', expected: undefined, presence: 'extra' },
+            { key: 'y', sent: undefined, expected: 'ok', presence: 'missing' },
+          ],
+        }),
+      );
+      expect(j.findings[0]!.message).toBe(
+        'the form submitted "x" for "debug", which the contract does not have; the form left out "y", which the contract says is "ok"',
+      );
+    });
     it('names a sibling key the edit corrupted', () => {
       const j = classify(
         observe({
