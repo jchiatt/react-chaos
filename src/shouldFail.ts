@@ -29,7 +29,7 @@ export function shouldFail({
 }
 
 /** 32-bit FNV-1a, then MurmurHash3's finalizer so similar ids spread evenly. */
-function hash(text: string): number {
+export function hash(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
