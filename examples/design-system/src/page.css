@@ -1,0 +1,246 @@
+/* The demo page around the gallery. Kiln UI's own styles are in kiln/kiln.css. */
+:root {
+  color: #2a2420;
+  background: #f6f1ea;
+  font-family: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 28px 64px;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 20px 0;
+  border-bottom: 1px solid #e7ddd1;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, #b5532c 50%, #2a2420 50%);
+}
+
+.brand-name {
+  font:
+    600 1.45rem/1 ui-serif,
+    Georgia,
+    'Times New Roman',
+    serif;
+  letter-spacing: -0.01em;
+}
+
+.brand-tag {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8f3d1d;
+  background: #fbeee6;
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #ece3d8;
+}
+
+.segmented button {
+  font: 600 0.87rem/1 inherit;
+  font-family: inherit;
+  border: 0;
+  background: none;
+  color: #6f645b;
+  padding: 9px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: #fffdf9;
+  color: #2a2420;
+  box-shadow: 0 1px 3px #2a24201f;
+}
+
+.seed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #6f645b;
+}
+
+.seed input {
+  font:
+    500 0.87rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  width: 9em;
+  padding: 8px 10px;
+  border: 1px solid #e7ddd1;
+  border-radius: 8px;
+  background: #fffdf9;
+  color: #2a2420;
+}
+
+.roll {
+  font: 600 0.87rem/1 inherit;
+  font-family: inherit;
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 16px;
+  background: #2a2420;
+  color: #fff;
+  cursor: pointer;
+}
+
+.intro {
+  max-width: 820px;
+  padding: 28px 0 22px;
+}
+
+.intro h1 {
+  font:
+    600 2rem/1.15 ui-serif,
+    Georgia,
+    'Times New Roman',
+    serif;
+  letter-spacing: -0.015em;
+  margin: 0 0 12px;
+}
+
+.intro p {
+  margin: 0;
+  color: #4d433b;
+}
+
+.intro a {
+  color: #8f3d1d;
+}
+
+.muted {
+  color: #6f645b;
+}
+
+.planted {
+  margin-top: 40px;
+}
+
+.planted h2 {
+  font:
+    600 1.4rem/1.2 ui-serif,
+    Georgia,
+    'Times New Roman',
+    serif;
+  margin: 0 0 4px;
+}
+
+.bugs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.bug {
+  background: #fffdf9;
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow:
+    0 1px 2px #2a242012,
+    0 6px 18px #2a24200d;
+}
+
+.bug-case {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #b5532c;
+}
+
+.bug h3 {
+  font:
+    600 1.1rem/1.25 ui-serif,
+    Georgia,
+    'Times New Roman',
+    serif;
+  margin: 4px 0 6px;
+}
+
+.bug p {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: #4d433b;
+}
+
+.bug ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid #efe6db;
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.bug code {
+  font:
+    0.82rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  background: #f6f1ea;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.bug .mark {
+  display: inline-block;
+  width: 1.3em;
+  font-weight: 700;
+}
+
+.bug .is-hit .mark {
+  color: #3f8f62;
+}
+
+.bug .is-miss {
+  color: #d43d2f;
+}
+
+.bug .is-idle .mark {
+  color: #c9bfb3;
+}
