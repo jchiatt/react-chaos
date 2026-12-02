@@ -1,6 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import {
+  Component,
   lazy,
+  startTransition,
   StrictMode,
   Suspense,
   useEffect,
@@ -15,13 +17,15 @@ import {
   Chaos,
   ChaosError,
   ChaosProvider,
-  formatBlastRadius,
-  runBlastRadius,
   SteadyState,
   useChaos,
   withChaos,
-  type BlastRadiusOptions,
 } from '../src';
+import {
+  formatBlastRadius,
+  runBlastRadius,
+  type BlastRadiusOptions,
+} from '../src/experiment';
 
 // React logs every error a boundary catches; keep the test output readable.
 beforeEach(() => {
@@ -136,7 +140,6 @@ describe('runBlastRadius', () => {
         card: 'up',
         pay: 'up',
       },
-      escaped: false,
       violations: [],
       replay: '?chaos-fault=recommendations',
     });
@@ -181,7 +184,7 @@ describe('runBlastRadius', () => {
   test('a fault no boundary catches escapes and takes every region down', async () => {
     const report = await sweep(<Shop bug="bare-header" />);
     const row = rowOf(report, 'header');
-    expect(row.escaped).toBe(true);
+    expect(row.outcome).toBe('escaped');
     expect(Object.values(row.regions)).toEqual(Array(5).fill('down'));
     expect(row.violations.map((v) => v.region)).toEqual([
       'recommendations',
@@ -216,6 +219,7 @@ describe('runBlastRadius', () => {
       faults: 3,
       contained: 1,
       violated: 0,
+      escaped: 0,
       unreached: 2,
     });
     expect(report.ok).toBe(false);
@@ -388,7 +392,8 @@ describe('runBlastRadius', () => {
   test('a custom settle replaces the quiet wait', async () => {
     const settle = vi.fn(() => new Promise<void>((r) => setTimeout(r, 5)));
     const report = await sweep(<Shop />, { settle });
-    expect(settle).toHaveBeenCalledTimes(1 + report.rows.length);
+    // Once for discovery, then before and after each fault.
+    expect(settle).toHaveBeenCalledTimes(1 + 2 * report.rows.length);
     expect(report.sites).toHaveLength(3);
   });
 
@@ -456,14 +461,14 @@ describe('formatBlastRadius', () => {
     );
     expect(formatBlastRadius(report)).toBe(
       [
-        'Blast radius: 2 of 3 faults contained, 1 violated, 0 unreached. NOT OK',
+        'Blast radius: 2 of 3 faults contained, 1 violated, 0 escaped, 0 unreached. NOT OK',
         '',
         'fault \\ region   header  recommendations  checkout  card  pay',
         'header           ○       ✗                ✗         ○     ○    ✗ violated',
         'recommendations  ●       ○                ●         ●     ●    ✓ contained',
         'card-input       ●       ●                ●         ○     ○    ✓ contained',
         '',
-        '● up   ○ down, allowed   ✗ hypothesis broken   · fault never fired',
+        '● up   ○ down, allowed   ✗ hypothesis broken   · not reached',
         '',
         'Violations:',
         '  ✗ header → recommendations (spread): "recommendations" went down although "header" is outside it.',
@@ -472,6 +477,33 @@ describe('formatBlastRadius', () => {
         '    replay: ?chaos-fault=header',
       ].join('\n'),
     );
+  });
+});
+
+describe('the README example', () => {
+  // README.md, "Measuring the blast radius", prints this table for its
+  // checkout with the card input inside a boundary of its own. Keep the two
+  // in step.
+  test('prints the table the README shows', async () => {
+    const report = await sweep(<Shop bug="half-form" />);
+    expect(formatBlastRadius(report)).toBe(
+      [
+        'Blast radius: 2 of 3 faults contained, 1 violated, 0 escaped, 0 unreached. NOT OK',
+        '',
+        'fault \\ region   header  recommendations  checkout  card  pay',
+        'header           ○       ●                ●         ●     ●    ✓ contained',
+        'recommendations  ●       ○                ●         ●     ●    ✓ contained',
+        'card-input       ●       ●                ●         ○     ✗    ✗ violated',
+        '',
+        '● up   ○ down, allowed   ✗ hypothesis broken   · not reached',
+        '',
+        'Violations:',
+        '  ✗ card-input → pay (half-alive): "pay" stayed up while "card", which it requires, was down.',
+        '    replay: ?chaos-fault=card-input',
+      ].join('\n'),
+    );
+    const fixed = await sweep(<Shop />);
+    expect(fixed.ok).toBe(true);
   });
 });
 
@@ -548,5 +580,344 @@ describe('SteadyState outside an experiment', () => {
       </SteadyState>,
     );
     expect(container.innerHTML).toBe('<p>hi</p>');
+  });
+});
+
+// Each test below reproduces a finding from review: it failed before the fix.
+describe('runBlastRadius: committed evidence and containment rules', () => {
+  class Catch extends Component<
+    { fallback?: ReactNode; children?: ReactNode },
+    { failed: boolean }
+  > {
+    override state = { failed: false };
+    static getDerivedStateFromError() {
+      return { failed: true };
+    }
+    override render() {
+      return this.state.failed
+        ? (this.props.fallback ?? 'fallback')
+        : this.props.children;
+    }
+  }
+  const forever = new Promise<never>(() => {});
+  function Suspends(): ReactElement {
+    throw forever;
+  }
+
+  test('a fault thrown only in a transition React abandons is unreached, not contained', async () => {
+    // The error fallback suspends, so the transition never commits and the
+    // old page stays on screen: nothing shows the fault reached the screen.
+    function Screen() {
+      const [show, setShow] = useState(false);
+      useEffect(() => startTransition(() => setShow(true)), []);
+      return (
+        <SteadyState id="screen">
+          <Suspense fallback="Loading">
+            {show ? (
+              <Catch fallback={<Suspends />}>
+                <Chaos id="candidate">new page</Chaos>
+              </Catch>
+            ) : (
+              'old page'
+            )}
+          </Suspense>
+        </SteadyState>
+      );
+    }
+    const report = await sweep(<Screen />, { quietMs: 420, timeoutMs: 2000 });
+    expect(report.sites).toEqual(['candidate']);
+    expect(rowOf(report, 'candidate').outcome).toBe('unreached');
+    expect(report.ok).toBe(false);
+  });
+
+  test('a requested fault in a Suspense branch that never commits is unreached', async () => {
+    function Page() {
+      const [ready, setReady] = useState(false);
+      useEffect(() => startTransition(() => setReady(true)), []);
+      return (
+        <>
+          <Catch>
+            <Chaos id="known">known</Chaos>
+          </Catch>
+          <SteadyState id="page">
+            <Suspense fallback="loading">
+              {ready ? (
+                <>
+                  <Catch>
+                    <Chaos id="candidate">new page</Chaos>
+                  </Catch>
+                  <Suspends />
+                </>
+              ) : (
+                'old page'
+              )}
+            </Suspense>
+          </SteadyState>
+        </>
+      );
+    }
+    const report = await sweep(<Page />, { faults: ['candidate'] });
+    expect(rowOf(report, 'known').outcome).toBe('contained');
+    expect(rowOf(report, 'candidate').outcome).toBe('unreached');
+    expect(report.ok).toBe(false);
+  });
+
+  test('a shared site id is judged where each instance threw', async () => {
+    const report = await sweep(
+      <>
+        <Catch>
+          <SteadyState id="left">
+            <Chaos id="price">L</Chaos>
+          </SteadyState>
+        </Catch>
+        <Catch>
+          <SteadyState id="right">
+            <Chaos id="price">R</Chaos>
+          </SteadyState>
+        </Catch>
+      </>,
+    );
+    expect(rowOf(report, 'price')).toMatchObject({
+      outcome: 'contained',
+      regions: { left: 'down', right: 'down' },
+    });
+    expect(report.ok).toBe(true);
+  });
+
+  test('a site that moved after the first render is judged where it is now', async () => {
+    function Relocated() {
+      const [ready, setReady] = useState(false);
+      useEffect(() => setReady(true), []);
+      return (
+        <>
+          <Catch>
+            <SteadyState id="left">
+              {!ready && <Chaos id="price">L</Chaos>}
+            </SteadyState>
+          </Catch>
+          <Catch>
+            <SteadyState id="right">
+              {ready && <Chaos id="price">R</Chaos>}
+            </SteadyState>
+          </Catch>
+        </>
+      );
+    }
+    const report = await sweep(<Relocated />);
+    expect(rowOf(report, 'price')).toMatchObject({
+      outcome: 'contained',
+      regions: { left: 'up', right: 'down' },
+    });
+  });
+
+  test('a requested site that first renders during its own run is judged where it threw', async () => {
+    let mounts = 0;
+    function Late() {
+      return (
+        <>
+          <Catch>
+            <SteadyState id="nav">
+              <Chaos id="nav">nav</Chaos>
+            </SteadyState>
+          </Catch>
+          <Catch>
+            <SteadyState id="chart">
+              {mounts > 1 ? <Chaos id="extra">units</Chaos> : 'no units'}
+            </SteadyState>
+          </Catch>
+        </>
+      );
+    }
+    const report = await sweep(<Late />, {
+      faults: ['extra'],
+      mount: (element) => {
+        mounts++;
+        return mount(element);
+      },
+    });
+    expect(rowOf(report, 'extra')).toMatchObject({
+      outcome: 'contained',
+      regions: { nav: 'up', chart: 'down' },
+    });
+  });
+
+  test('requires and scope follow what is committed now, not the first mount', async () => {
+    function Changing({ keyed }: { keyed: boolean }) {
+      const [ready, setReady] = useState(false);
+      useEffect(() => setReady(true), []);
+      return (
+        <>
+          <Catch>
+            <SteadyState id="card">
+              <Chaos id="swipe">card</Chaos>
+            </SteadyState>
+          </Catch>
+          <SteadyState
+            key={keyed && ready ? 1 : 0}
+            id="pay"
+            requires={ready ? ['card'] : []}
+          >
+            pay
+          </SteadyState>
+        </>
+      );
+    }
+    for (const keyed of [false, true]) {
+      const report = await sweep(<Changing keyed={keyed} />);
+      expect(report.regions).toEqual([
+        { id: 'card', requires: [] },
+        { id: 'pay', requires: ['card'] },
+      ]);
+      expect(rowOf(report, 'swipe').violations).toEqual([
+        {
+          fault: 'swipe',
+          region: 'pay',
+          kind: 'half-alive',
+          message: '"pay" stayed up while "card", which it requires, was down.',
+        },
+      ]);
+    }
+  });
+
+  test('regions do not excuse each other for an unrelated fault', async () => {
+    const report = await sweep(
+      <Catch>
+        <SteadyState id="ad">
+          <Chaos id="ad">ad</Chaos>
+        </SteadyState>
+        <SteadyState id="pay" requires={['card']}>
+          <SteadyState id="card">card</SteadyState>
+        </SteadyState>
+      </Catch>,
+    );
+    // pay requires card and holds it, so neither explains the other's loss.
+    expect(
+      rowOf(report, 'ad').violations.map((v) => [v.region, v.kind]),
+    ).toEqual([
+      ['pay', 'spread'],
+      ['card', 'spread'],
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a loss explained by a required region is reported once, at its source', async () => {
+    const report = await sweep(
+      <Catch>
+        <SteadyState id="ad">
+          <Chaos id="ad">ad</Chaos>
+        </SteadyState>
+        <SteadyState id="cart">cart</SteadyState>
+        <SteadyState id="checkout" requires={['cart']}>
+          checkout
+        </SteadyState>
+      </Catch>,
+    );
+    const row = rowOf(report, 'ad');
+    expect(row.regions).toEqual({ ad: 'down', cart: 'down', checkout: 'down' });
+    expect(row.violations.map((v) => [v.region, v.kind])).toEqual([
+      ['cart', 'spread'],
+    ]);
+  });
+
+  test('two regions that require each other do not excuse each other', async () => {
+    const report = await sweep(
+      <Catch>
+        <SteadyState id="widget">
+          <Chaos id="widget">widget</Chaos>
+        </SteadyState>
+        <SteadyState id="subtotal" requires={['total']} />
+        <SteadyState id="total" requires={['subtotal']} />
+      </Catch>,
+    );
+    expect(
+      rowOf(report, 'widget').violations.map((v) => [v.region, v.kind]),
+    ).toEqual([
+      ['subtotal', 'spread'],
+      ['total', 'spread'],
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('an escape fails even when the only region holds the fault', async () => {
+    const report = await sweep(
+      <SteadyState id="page">
+        <Chaos id="widget">Hi</Chaos>
+      </SteadyState>,
+    );
+    expect(rowOf(report, 'widget')).toMatchObject({
+      outcome: 'escaped',
+      regions: { page: 'down' },
+    });
+    expect(report.summary.escaped).toBe(1);
+    expect(report.ok).toBe(false);
+    expect(formatBlastRadius(report)).toContain('✗ escaped every boundary');
+  });
+
+  test('a site that keeps mounting and unmounting is still changing, not settled', async () => {
+    function Blink() {
+      const [on, setOn] = useState(true);
+      useEffect(() => {
+        const timer = setInterval(() => setOn((value) => !value), 5);
+        return () => clearInterval(timer);
+      }, []);
+      return (
+        <>
+          <SteadyState id="always">always</SteadyState>
+          <Catch>{on && <Chaos id="blink">blink</Chaos>}</Catch>
+        </>
+      );
+    }
+    const report = await sweep(<Blink />, { quietMs: 40, timeoutMs: 120 });
+    expect(report.problems).toContain(
+      'The app was still changing after 120 ms with no faults; raise timeoutMs.',
+    );
+    expect(report.ok).toBe(false);
+  });
+
+  test('a boundary that keeps resetting into the fault is still changing, not settled', async () => {
+    class Retrying extends Catch {
+      private timer: ReturnType<typeof setTimeout> | undefined;
+      override componentDidCatch() {
+        this.timer = setTimeout(() => this.setState({ failed: false }), 8);
+      }
+      override componentWillUnmount() {
+        clearTimeout(this.timer);
+      }
+    }
+    const report = await sweep(
+      <>
+        <SteadyState id="shell">shell</SteadyState>
+        <Retrying>
+          <Chaos id="retry">ok</Chaos>
+        </Retrying>
+      </>,
+      { quietMs: 80, timeoutMs: 250 },
+    );
+    expect(report.problems).toContain(
+      'The app was still changing after 250 ms with "retry" failing; raise timeoutMs.',
+    );
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region named __proto__ is kept and judged like any other', async () => {
+    const report = await sweep(
+      <>
+        <Catch>
+          <SteadyState id="__proto__">
+            <Chaos id="card">card</Chaos>
+          </SteadyState>
+        </Catch>
+        <SteadyState id="pay" requires={['__proto__']}>
+          pay
+        </SteadyState>
+      </>,
+    );
+    const row = rowOf(report, 'card');
+    expect(Object.keys(row.regions)).toEqual(['__proto__', 'pay']);
+    expect(row.regions.__proto__).toBe('down');
+    expect(row.violations.map((v) => [v.region, v.kind])).toEqual([
+      ['pay', 'half-alive'],
+    ]);
+    expect(JSON.parse(JSON.stringify(report))).toEqual(report);
   });
 });

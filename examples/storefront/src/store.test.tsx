@@ -3,7 +3,7 @@
 // must show exactly its two planted bugs, so a new containment bug fails here
 // in either layout.
 import { describe, expect, test } from 'vitest';
-import { formatBlastRadius } from 'react-chaos';
+import { formatBlastRadius } from 'react-chaos/experiment';
 import { plantedBugs, sweepStore } from './sweep';
 
 const SITES = [

@@ -10,6 +10,7 @@ const MARK = {
 const OUTCOME: Record<BlastRadiusRow['outcome'], string> = {
   contained: '✓ contained',
   violated: '✗ violated',
+  escaped: '✗ escaped every boundary',
   unreached: '? unreached, proves nothing',
 };
 
@@ -22,7 +23,7 @@ export function formatBlastRadius(report: BlastRadiusReport): string {
   const { summary } = report;
   const lines: string[] = [
     `Blast radius: ${summary.contained} of ${summary.faults} faults contained` +
-      `, ${summary.violated} violated, ${summary.unreached} unreached.` +
+      `, ${summary.violated} violated, ${summary.escaped} escaped, ${summary.unreached} unreached.` +
       (report.ok ? ' OK' : ' NOT OK'),
   ];
   for (const problem of report.problems) lines.push(`! ${problem}`);
@@ -50,15 +51,15 @@ export function formatBlastRadius(report: BlastRadiusReport): string {
           id.length,
         ),
       );
-      const notes = [OUTCOME[row.outcome]];
-      if (row.escaped) notes.push('escaped every boundary');
       lines.push(
-        [cell(row.fault, faultWidth), ...cells, notes.join(', ')].join('  '),
+        [cell(row.fault, faultWidth), ...cells, OUTCOME[row.outcome]].join(
+          '  ',
+        ),
       );
     }
     lines.push(
       '',
-      `${MARK.up} up   ${MARK.down} down, allowed   ${MARK.violation} hypothesis broken   ${MARK.unreached} fault never fired`,
+      `${MARK.up} up   ${MARK.down} down, allowed   ${MARK.violation} hypothesis broken   ${MARK.unreached} not reached`,
     );
   }
 

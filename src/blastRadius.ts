@@ -4,13 +4,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import {
-  ExperimentContext,
-  Recorder,
-  type RecordedNode,
-  type Scope,
-} from './experiment';
-import { CHAOS_FAULT_KEY } from './location';
+import { CHAOS_FAULT_KEY, ChaosContext } from './context';
+import { Recorder, type LiveRegion, type Scope } from './recorder';
 
 /** Undoes a mount: a function, or an object with `unmount()` such as React Testing Library's `render` result. */
 export type BlastRadiusUnmount = (() => void) | { unmount(): void };
@@ -25,20 +20,20 @@ export interface BlastRadiusOptions {
     element: ReactElement,
   ) => BlastRadiusUnmount | Promise<BlastRadiusUnmount>;
   /**
-   * Fault ids to inject besides the sites the sweep discovers, such as a site
-   * that renders only after a click. A fault that never fires is reported as
-   * unreached, so listing the sites you expect also guards against one that
-   * quietly stopped rendering.
+   * Fault ids to inject besides the sites the sweep discovers. A fault that
+   * never reaches the screen is reported as unreached, so listing the sites
+   * you expect also guards against one that quietly stopped rendering.
    */
   faults?: readonly string[] | undefined;
   /**
-   * Waits for the app to settle after each mount. By default the sweep waits
-   * until no site or region has changed for `quietMs`.
+   * Waits for the app to settle, once after each mount and once after the
+   * fault is injected. By default the sweep waits until no site or region has
+   * changed for `quietMs`.
    */
   settle?: (() => Promise<void>) | undefined;
-  /** How long nothing may change before a mount counts as settled. Default 50. */
+  /** How long nothing may change before the app counts as settled. Default 50. */
   quietMs?: number | undefined;
-  /** The longest the default wait lasts per mount. Default 2000. */
+  /** The longest one default wait lasts. Default 2000. */
   timeoutMs?: number | undefined;
   /** Called after each fault, for progress. */
   onRow?: ((row: BlastRadiusRow) => void) | undefined;
@@ -52,8 +47,9 @@ export interface BlastRadiusRegion {
 
 /**
  * A broken hypothesis.
- * - `spread`: the region went down although the fault was outside it and
- *   nothing it requires went down. A boundary is missing or too high.
+ * - `spread`: the region went down although nothing allowed it to: it is not
+ *   the fault, does not hold it, does not sit inside it, and no region it sits
+ *   inside or requires went down as allowed. A boundary is missing or too high.
  * - `half-alive`: the region stayed up although a region it requires went
  *   down. A boundary is too low, so a half-working UI stayed on screen.
  */
@@ -68,27 +64,27 @@ export interface BlastRadiusRow {
   /** The one id that was made to fail. */
   fault: string;
   /**
-   * - `contained`: the fault fired and every hypothesis held.
-   * - `violated`: the fault fired and at least one hypothesis broke.
-   * - `unreached`: the fault never fired (its site did not render), so this
-   *   row proves nothing. It is never counted as a pass.
+   * - `contained`: the fault reached the screen and every hypothesis held.
+   * - `violated`: the fault reached the screen and a hypothesis broke.
+   * - `escaped`: no boundary in the app caught the error, so the whole app
+   *   went down. Always a failure, whatever the regions did.
+   * - `unreached`: nothing committed shows the fault reached the screen, so
+   *   this row proves nothing. It is never counted as a pass.
    */
-  outcome: 'contained' | 'violated' | 'unreached';
+  outcome: 'contained' | 'violated' | 'escaped' | 'unreached';
   /** Region id to `up` or `down` once the app settled with this fault. */
   regions: Record<string, 'up' | 'down'>;
-  /** True when no boundary in the app caught the error, so the whole app went down. */
-  escaped: boolean;
   violations: BlastRadiusViolation[];
   /** A query string that replays this fault, read by `readChaosFaultsFromLocation()`. */
   replay: string;
 }
 
 export interface BlastRadiusReport {
-  /** True only when the baseline was healthy, every fault fired and no hypothesis broke. */
+  /** True only when the experiment had no problems and every fault was contained. */
   ok: boolean;
-  /** Chaos sites found by rendering the app once with chaos on and no faults, in tree order. */
+  /** Chaos sites on screen once the app settled with no fault, in tree order. */
   sites: string[];
-  /** Steady regions that were up in that render, in tree order. */
+  /** Steady regions on screen then, in tree order. */
   regions: BlastRadiusRegion[];
   /** Problems with the experiment itself, such as a baseline that crashed or found no sites. */
   problems: string[];
@@ -99,6 +95,7 @@ export interface BlastRadiusReport {
     faults: number;
     contained: number;
     violated: number;
+    escaped: number;
     unreached: number;
   };
 }
@@ -121,16 +118,13 @@ class ExperimentRoot extends Component<
 }
 
 /**
- * Measures the blast radius of every chaos site in `app`. It renders the app
- * once with chaos on and no faults to discover the sites and the steady
- * regions, then mounts it again once per site with only that site failing, and
- * records which regions survived.
+ * Measures the blast radius of every chaos site in `app`. It mounts the app
+ * once with no fault to discover the sites and the steady regions. Then, for
+ * each fault, it mounts the app again, waits for it to settle, makes only that
+ * fault's site fail, waits again, and records which regions survived.
  *
- * Each region is expected to survive every fault outside it. It may go down
- * with a fault inside it, a site it sits inside, a site with its own id, a
- * region it sits inside, or a region it `requires`; when a region it requires
- * is down, it must be down too. Pass the app without your own `ChaosProvider` switch: the experiment
- * turns every site on and decides which one fails.
+ * Pass the app with or without your own `ChaosProvider`: the sweep turns every
+ * site on and decides which one fails. The README states the exact rules.
  */
 export async function runBlastRadius(
   app: ReactElement,
@@ -139,53 +133,61 @@ export async function runBlastRadius(
   const quietMs = options.quietMs ?? 50;
   const timeoutMs = options.timeoutMs ?? 2000;
   const problems: string[] = [];
-  const render = async (faults: readonly string[]) => {
-    const recorder = new Recorder(faults);
+  const settle = async (recorder: Recorder, when: string) => {
+    if (options.settle) await options.settle();
+    else if (!(await waitForQuiet(recorder, quietMs, timeoutMs))) {
+      problems.push(
+        `The app was still changing after ${timeoutMs} ms ${when}; raise timeoutMs.`,
+      );
+    }
+  };
+  const mount = async <T>(run: (recorder: Recorder) => Promise<T>) => {
+    const recorder = new Recorder();
     const unmount = await options.mount(
       createElement(
-        ExperimentContext.Provider,
-        { value: recorder },
+        ChaosContext.Provider,
+        { value: { sweep: recorder } },
         createElement(ExperimentRoot, { recorder }, app),
       ),
     );
     try {
-      if (options.settle) await options.settle();
-      else if (!(await waitForQuiet(recorder, quietMs, timeoutMs))) {
-        problems.push(
-          `The app was still changing after ${timeoutMs} ms ${faults.length ? `with "${faults[0]}" failing` : 'with no faults'}; raise timeoutMs.`,
-        );
-      }
-      // Read before unmounting, which takes every region down.
-      const up = new Set(
-        [...recorder.regions.values()]
-          .filter((region) => region.mounted > 0)
-          .map((region) => region.id),
-      );
-      return { recorder, up };
+      return await run(recorder);
     } finally {
       if (typeof unmount === 'function') unmount();
       else unmount.unmount();
     }
   };
 
-  const { recorder: baseline, up: baselineUp } = await render([]);
-  if (baseline.escaped) {
+  // Discovery: what is on screen once the app settles with no fault.
+  const baseline = await mount(async (recorder) => {
+    await settle(recorder, 'with no faults');
+    return {
+      recorder,
+      sites: [...recorder.sites],
+      regions: [...recorder.regions],
+    };
+  });
+  if (baseline.recorder.escaped) {
     problems.push(
-      `The app crashed with no faults injected: ${describeError(baseline.escaped.error)}`,
+      `The app crashed with no faults injected: ${describeError(baseline.recorder.escaped.error)}`,
     );
   }
-  const sites = inTreeOrder([...baseline.sites.values()], baseline);
-  const regionNodes = inTreeOrder(
-    [...baseline.regions.values()].filter((region) =>
-      baselineUp.has(region.id),
-    ),
-    baseline,
+  const sites = idsInTreeOrder(baseline.sites, 'site', baseline.recorder);
+  const regionIds = idsInTreeOrder(
+    baseline.regions,
+    'region',
+    baseline.recorder,
   );
-  const regions: BlastRadiusRegion[] = regionNodes.map((region) => ({
-    id: region.id,
-    requires: [...region.requires],
+  const regions: BlastRadiusRegion[] = regionIds.map((id) => ({
+    id,
+    requires: [
+      ...new Set(
+        baseline.regions
+          .filter((region) => region.id === id)
+          .flatMap((region) => region.requires),
+      ),
+    ],
   }));
-  const regionIds = new Set(regions.map((region) => region.id));
   if (sites.length === 0) {
     problems.push('No chaos sites rendered, so there was nothing to inject.');
   }
@@ -194,9 +196,10 @@ export async function runBlastRadius(
       'No <SteadyState> regions rendered, so nothing was measured.',
     );
   }
+  const known = new Set(regionIds);
   for (const region of regions) {
     for (const required of region.requires) {
-      if (!regionIds.has(required)) {
+      if (!known.has(required)) {
         problems.push(
           `"${region.id}" requires "${required}", which is not a region that rendered.`,
         );
@@ -204,38 +207,54 @@ export async function runBlastRadius(
     }
   }
 
-  const faults = [
-    ...new Set([...sites.map((site) => site.id), ...(options.faults ?? [])]),
-  ];
+  const faults = [...new Set([...sites, ...(options.faults ?? [])])];
   const rows: BlastRadiusRow[] = [];
   for (const fault of faults) {
-    const { recorder, up } = await render([fault]);
-    const states: Record<string, 'up' | 'down'> = {};
-    for (const region of regions) {
-      states[region.id] = up.has(region.id) ? 'up' : 'down';
-    }
-    const reached = recorder.fired.has(fault);
-    const violations = reached
-      ? judge(
-          fault,
-          baseline.sites.get(fault)?.scope,
-          regionNodes,
-          regions,
-          states,
-        )
-      : [];
-    const row: BlastRadiusRow = {
-      fault,
-      outcome: !reached
-        ? 'unreached'
-        : violations.length
-          ? 'violated'
-          : 'contained',
-      regions: states,
-      escaped: recorder.escaped !== undefined,
-      violations,
-      replay: `?${CHAOS_FAULT_KEY}=${encodeURIComponent(fault)}`,
-    };
+    const row = await mount(async (recorder) => {
+      await settle(recorder, `before "${fault}" was injected`);
+      if (recorder.escaped) {
+        problems.push(
+          `The app crashed before "${fault}" was injected: ${describeError(recorder.escaped.error)}`,
+        );
+      }
+      // The steady state this fault lands on: each region instance on screen.
+      const before = [...recorder.regions];
+      const missing = regionIds.filter(
+        (id) => !before.some((region) => region.id === id),
+      );
+      if (missing.length && !recorder.escaped) {
+        problems.push(
+          `Before "${fault}" was injected, "${missing.join('", "')}" was not up as in the baseline, so it was not judged.`,
+        );
+      }
+      recorder.inject(fault);
+      await settle(recorder, `with "${fault}" failing`);
+      const gone = before.filter((region) => !recorder.regions.has(region));
+      const escaped = recorder.escaped?.afterFault === true;
+      const reached = escaped || recorder.confirmed.length > 0;
+      const down = new Set([...missing, ...gone.map((region) => region.id)]);
+      const violations = reached
+        ? judge(fault, before, gone, recorder.confirmed).sort(
+            (x, y) => regionIds.indexOf(x.region) - regionIds.indexOf(y.region),
+          )
+        : [];
+      const result: BlastRadiusRow = {
+        fault,
+        outcome: !reached
+          ? 'unreached'
+          : escaped
+            ? 'escaped'
+            : violations.length
+              ? 'violated'
+              : 'contained',
+        regions: Object.fromEntries(
+          regionIds.map((id) => [id, down.has(id) ? 'down' : 'up'] as const),
+        ),
+        violations,
+        replay: `?${CHAOS_FAULT_KEY}=${encodeURIComponent(fault)}`,
+      };
+      return result;
+    });
     rows.push(row);
     options.onRow?.(row);
   }
@@ -246,6 +265,7 @@ export async function runBlastRadius(
     faults: rows.length,
     contained: count('contained'),
     violated: count('violated'),
+    escaped: count('escaped'),
     unreached: count('unreached'),
   };
   return {
@@ -253,7 +273,7 @@ export async function runBlastRadius(
       problems.length === 0 &&
       summary.faults > 0 &&
       summary.contained === summary.faults,
-    sites: sites.map((site) => site.id),
+    sites,
     regions,
     problems,
     rows,
@@ -262,19 +282,99 @@ export async function runBlastRadius(
   };
 }
 
+/**
+ * Judges one fault against the regions that were on screen before it.
+ *
+ * A region instance may go down when it has the fault's id, holds the place
+ * the fault was thrown, or sits inside the fault's site; and, from there, when
+ * a region it sits inside or requires went down as allowed. Any other loss is
+ * `spread`, reported once at its source. A region that stayed
+ * up while a region it requires went down is `half-alive`.
+ */
 function judge(
   fault: string,
-  faultScope: Scope | undefined,
-  regionNodes: RecordedNode[],
-  regions: BlastRadiusRegion[],
-  states: Record<string, 'up' | 'down'>,
+  before: LiveRegion[],
+  gone: LiveRegion[],
+  faultScopes: Scope[],
 ): BlastRadiusViolation[] {
+  const holders = new Set(
+    faultScopes.flatMap((scope) =>
+      scope.filter((entry) => entry.kind === 'region').map((entry) => entry.id),
+    ),
+  );
+  const allowedIds = new Set<string>();
+  const allowed = new Set<LiveRegion>();
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const region of gone) {
+      if (allowed.has(region)) continue;
+      const ok =
+        region.id === fault ||
+        holders.has(region.id) ||
+        region.scope.some((entry) =>
+          entry.kind === 'site' ? entry.id === fault : allowedIds.has(entry.id),
+        ) ||
+        region.requires.some((id) => allowedIds.has(id));
+      if (ok) {
+        allowed.add(region);
+        allowedIds.add(region.id);
+        changed = true;
+      }
+    }
+  }
+
+  const lost = gone.filter((region) => !allowed.has(region));
+  const lostIds = new Set(lost.map((region) => region.id));
+  // Each loss is reported once, at its source. A lost region that sits
+  // inside another lost region, or requires one, could not have stayed up, so
+  // it is explained by that region, which carries the violation. When
+  // explanations lead back to the region itself (a cycle), it is reported.
+  const explainers = (id: string) =>
+    new Set(
+      lost
+        .filter((region) => region.id === id)
+        .flatMap((region) => [
+          ...region.scope
+            .filter((entry) => entry.kind === 'region')
+            .map((entry) => entry.id),
+          ...region.requires,
+        ])
+        .filter((other) => other !== id && lostIds.has(other)),
+    );
+  const leadsTo = (from: string, to: string) => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (id === to) return true;
+      if (!seen.has(id)) {
+        seen.add(id);
+        stack.push(...explainers(id));
+      }
+    }
+    return false;
+  };
+  const explained = (id: string) =>
+    [...explainers(id)].some((other) => !leadsTo(other, id));
+  const downIds = new Set(gone.map((region) => region.id));
   const violations: BlastRadiusViolation[] = [];
-  regions.forEach((region, index) => {
-    const node = regionNodes[index]!;
-    const requiredDown = region.requires.filter((id) => states[id] === 'down');
-    if (states[region.id] === 'up') {
+  const reported = new Set<string>();
+  for (const region of before) {
+    if (reported.has(region.id)) continue;
+    if (lost.includes(region)) {
+      if (!explained(region.id)) {
+        reported.add(region.id);
+        violations.push({
+          fault,
+          region: region.id,
+          kind: 'spread',
+          message: `"${region.id}" went down although "${fault}" is outside it.`,
+        });
+      }
+    } else if (!downIds.has(region.id)) {
+      const requiredDown = region.requires.filter((id) => downIds.has(id));
       if (requiredDown.length) {
+        reported.add(region.id);
         violations.push({
           fault,
           region: region.id,
@@ -282,58 +382,45 @@ function judge(
           message: `"${region.id}" stayed up while "${requiredDown.join('", "')}", which it requires, was down.`,
         });
       }
-      return;
     }
-    const related =
-      fault === region.id ||
-      node.scope.some((entry) => entry.kind === 'site' && entry.id === fault) ||
-      (faultScope ?? []).some(
-        (entry) => entry.kind === 'region' && entry.id === region.id,
-      );
-    // A region inside a region that went down could not have stayed up; any
-    // violation belongs to the outer one.
-    const insideDown = node.scope.some(
-      (entry) => entry.kind === 'region' && states[entry.id] === 'down',
-    );
-    if (!related && !insideDown && requiredDown.length === 0) {
-      violations.push({
-        fault,
-        region: region.id,
-        kind: 'spread',
-        message: `"${region.id}" went down although "${fault}" is outside it.`,
-      });
-    }
-  });
+  }
   return violations;
 }
 
-/** Sorts nodes so each follows the sites and regions it sits inside, siblings in tree order. */
-function inTreeOrder<T extends RecordedNode>(
-  nodes: T[],
+/** The distinct ids of `nodes`, each after the sites and regions it sits inside, siblings in tree order. */
+function idsInTreeOrder(
+  nodes: Array<{ id: string; scope: Scope }>,
+  kind: 'site' | 'region',
   recorder: Recorder,
-): T[] {
+): string[] {
   // Effects commit children before parents and earlier siblings (with their
-  // subtrees) before later ones, so comparing commit order along each path
-  // from the root gives tree order.
-  const orderOf = (entry: Scope[number]) =>
-    (entry.kind === 'site' ? recorder.sites : recorder.regions).get(entry.id)
-      ?.order ?? -1;
-  const path = (node: RecordedNode) => [...node.scope.map(orderOf), node.order];
-  return [...nodes].sort((a, b) => {
-    const pa = path(a);
-    const pb = path(b);
-    for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
-      if (pa[i] !== pb[i]) return pa[i]! - pb[i]!;
-    }
-    return pa.length - pb.length;
-  });
+  // subtrees) before later ones, so comparing first-commit order along each
+  // path from the root gives tree order.
+  const orderOf = (entry: { kind: string; id: string }) =>
+    recorder.order.get(`${entry.kind}:${entry.id}`) ?? -1;
+  const first = new Map<string, { id: string; scope: Scope }>();
+  for (const node of nodes) if (!first.has(node.id)) first.set(node.id, node);
+  const path = (node: { id: string; scope: Scope }) => [
+    ...node.scope.map(orderOf),
+    orderOf({ kind, id: node.id }),
+  ];
+  return [...first.values()]
+    .sort((a, b) => {
+      const pa = path(a);
+      const pb = path(b);
+      for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+        if (pa[i] !== pb[i]) return pa[i]! - pb[i]!;
+      }
+      return pa.length - pb.length;
+    })
+    .map((node) => node.id);
 }
 
 /**
- * Resolves once no site or region has changed for `quietMs` and for a few
- * polls in a row, or false at `timeoutMs`. Counting polls matters: after a
- * slow render the first timer fires late, after the commit but before React
- * flushes effects, and elapsed time alone would call that quiet.
+ * Resolves once nothing has changed for `quietMs` and for a few polls in a
+ * row, or false at `timeoutMs`. Counting polls matters: after a slow render
+ * the first timer fires late, after the commit but before React flushes
+ * effects, and elapsed time alone would call that quiet.
  */
 async function waitForQuiet(
   recorder: Recorder,

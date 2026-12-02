@@ -16,6 +16,7 @@
     "types": ["node", "vite/client"],
     "paths": {
       "react-chaos": ["../../src/index.ts"],
+      "react-chaos/experiment": ["../../src/experiment.ts"],
       "react": ["./node_modules/@types/react"],
       "react/*": ["./node_modules/@types/react/*"]
     }

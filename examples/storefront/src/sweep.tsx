@@ -1,10 +1,10 @@
 import { createRoot } from 'react-dom/client';
+import { ChaosError } from 'react-chaos';
 import {
-  ChaosError,
   runBlastRadius,
   type BlastRadiusOptions,
   type BlastRadiusViolation,
-} from 'react-chaos';
+} from 'react-chaos/experiment';
 import { Store, type Layout } from './Store';
 
 /**

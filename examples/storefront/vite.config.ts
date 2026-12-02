@@ -6,11 +6,20 @@ import { defineConfig } from 'vitest/config';
 // use this example's React: two copies would break hooks and context.
 export default defineConfig({
   resolve: {
-    alias: {
-      'react-chaos': fileURLToPath(
-        new URL('../../src/index.ts', import.meta.url),
-      ),
-    },
+    alias: [
+      {
+        find: /^react-chaos$/,
+        replacement: fileURLToPath(
+          new URL('../../src/index.ts', import.meta.url),
+        ),
+      },
+      {
+        find: /^react-chaos\/experiment$/,
+        replacement: fileURLToPath(
+          new URL('../../src/experiment.ts', import.meta.url),
+        ),
+      },
+    ],
     dedupe: ['react', 'react-dom'],
   },
   server: {

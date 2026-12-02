@@ -1,3 +1,5 @@
+import { CHAOS_FAULT_KEY } from './context';
+
 /** The query parameter and localStorage key that hold a chaos seed. */
 export const CHAOS_KEY = 'chaos';
 
@@ -18,9 +20,6 @@ export function readChaosSeedFromLocation(): string | undefined {
     return undefined; // storage can be blocked, e.g. in some private modes
   }
 }
-
-/** The query parameter that holds a targeted fault, repeatable. */
-export const CHAOS_FAULT_KEY = 'chaos-fault';
 
 /**
  * Reads targeted faults from `?chaos-fault=<id>` in the URL, which may repeat,

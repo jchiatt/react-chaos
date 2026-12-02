@@ -3,7 +3,7 @@ import {
   formatBlastRadius,
   type BlastRadiusReport,
   type BlastRadiusRow,
-} from 'react-chaos';
+} from 'react-chaos/experiment';
 import type { Layout } from './Store';
 import { plantedBugs, sweepStore } from './sweep';
 
