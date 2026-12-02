@@ -127,9 +127,9 @@ class ExperimentRoot extends Component<
  * records which regions survived.
  *
  * Each region is expected to survive every fault outside it. It may go down
- * with a fault inside it, a site it sits inside, a site with its own id, or a
- * region it `requires`; when a region it requires is down, it must be down
- * too. Pass the app without your own `ChaosProvider` switch: the experiment
+ * with a fault inside it, a site it sits inside, a site with its own id, a
+ * region it sits inside, or a region it `requires`; when a region it requires
+ * is down, it must be down too. Pass the app without your own `ChaosProvider` switch: the experiment
  * turns every site on and decides which one fails.
  */
 export async function runBlastRadius(
@@ -289,7 +289,12 @@ function judge(
       (faultScope ?? []).some(
         (entry) => entry.kind === 'region' && entry.id === region.id,
       );
-    if (!related && requiredDown.length === 0) {
+    // A region inside a region that went down could not have stayed up; any
+    // violation belongs to the outer one.
+    const insideDown = node.scope.some(
+      (entry) => entry.kind === 'region' && states[entry.id] === 'down',
+    );
+    if (!related && !insideDown && requiredDown.length === 0) {
       violations.push({
         fault,
         region: region.id,

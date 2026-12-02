@@ -222,7 +222,7 @@ The sweep renders the app once with chaos on and no faults, and collects every c
 You do not write one per fault. The tree already says most of it:
 
 - **A region survives every fault outside it.** If `recommendations` fails, `checkout` must stay up. When it goes down, the report calls that `spread`: a boundary is missing, or one boundary holds two features.
-- **A region may go down with a fault inside it,** with a site it sits inside, or with a site of its own id.
+- **A region may go down with a fault inside it,** with a site it sits inside, or with a site of its own id. A region inside a region that went down is never blamed separately: the outer one carries the violation, if there is one.
 - **A region that `requires` another goes down with it.** If `card` is down and `pay` is still up, the report calls that `half-alive`: Dail's half-working checkout, whose Pay button stayed on screen after the card input crashed. A boundary is too low.
 
 ### The report

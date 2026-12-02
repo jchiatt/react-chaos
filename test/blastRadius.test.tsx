@@ -154,12 +154,12 @@ describe('runBlastRadius', () => {
         v.region,
         v.kind,
       ]),
-    ).toEqual([
-      ['checkout', 'spread'],
-      ['card', 'spread'],
-    ]);
-    // pay went down with card, which it requires: correct, not a violation.
-    expect(rowOf(report, 'recommendations').regions.pay).toBe('down');
+    ).toEqual([['checkout', 'spread']]);
+    // card and pay went down inside checkout, which carries the blame.
+    expect(rowOf(report, 'recommendations').regions).toMatchObject({
+      card: 'down',
+      pay: 'down',
+    });
   });
 
   test('reports a half-working form as half-alive', async () => {
@@ -184,7 +184,6 @@ describe('runBlastRadius', () => {
     expect(row.violations.map((v) => v.region)).toEqual([
       'recommendations',
       'checkout',
-      'card',
     ]);
   });
 
@@ -414,7 +413,7 @@ describe('formatBlastRadius', () => {
         'Blast radius: 2 of 3 faults contained, 1 violated, 0 unreached. NOT OK',
         '',
         'fault \\ region   header  recommendations  checkout  card  pay',
-        'header           ○       ✗                ✗         ✗     ○    ✗ violated',
+        'header           ○       ✗                ✗         ○     ○    ✗ violated',
         'recommendations  ●       ○                ●         ●     ●    ✓ contained',
         'card-input       ●       ●                ●         ○     ○    ✓ contained',
         '',
@@ -424,8 +423,6 @@ describe('formatBlastRadius', () => {
         '  ✗ header → recommendations (spread): "recommendations" went down although "header" is outside it.',
         '    replay: ?chaos-fault=header',
         '  ✗ header → checkout (spread): "checkout" went down although "header" is outside it.',
-        '    replay: ?chaos-fault=header',
-        '  ✗ header → card (spread): "card" went down although "header" is outside it.',
         '    replay: ?chaos-fault=header',
       ].join('\n'),
     );
