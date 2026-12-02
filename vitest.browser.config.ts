@@ -1,8 +1,8 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig, type Plugin } from 'vitest/config';
 
-// Slow resources for the settle tests: a webfont and an image that answer
-// only after 600 ms (the image with a 404).
+// Resources for the image and settle tests: a healthy SVG, and a webfont
+// and an image that answer only after 600 ms (the image with a 404).
 const slowResources: Plugin = {
   name: 'slow-resources',
   configureServer(server) {
@@ -12,6 +12,11 @@ const slowResources: Plugin = {
           res.setHeader('Content-Type', 'font/woff2');
           res.end('not a font');
         }, 600);
+      } else if (req.url?.startsWith('/__ok.svg')) {
+        res.setHeader('Content-Type', 'image/svg+xml');
+        res.end(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>',
+        );
       } else if (req.url?.startsWith('/__slow/late.png')) {
         setTimeout(() => {
           res.statusCode = 404;

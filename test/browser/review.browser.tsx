@@ -1,5 +1,11 @@
 // Regressions from the PR #73 review: each test failed before its fix.
-import { useEffect, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -508,5 +514,147 @@ describe('conditions that cannot be checked', () => {
         /^1 of 2 pieces of text did not grow: “fixed” stayed 24px/,
       ),
     ]);
+  });
+});
+
+describe('round 2', () => {
+  test('a healthy relative image URL is reached, though currentSrc is absolute', async () => {
+    const report = await runGallery(
+      [
+        defineCase(({ src }: { src: string }) => <img alt="" src={src} />, {
+          base: { src: '/__ok.svg' },
+          images: ['src'],
+          id: 'relative',
+        }),
+      ],
+      { ...once, timeoutMs: 2000 },
+    );
+    expect(report.ok, formatGallery(report)).toBe(true);
+  });
+
+  test('a failing srcset candidate with an onError fallback never tried the slot URL', async () => {
+    const wrong = 'data:image/png;base64,bm90LWEtcG5n';
+    function Picture({ src }: { src: string }) {
+      const [failed, setFailed] = useState(false);
+      return failed ? (
+        <span>Fallback</span>
+      ) : (
+        <img
+          src={src}
+          srcSet={`${wrong} 1x`}
+          alt=""
+          onError={() => setFailed(true)}
+        />
+      );
+    }
+    const report = await runGallery(
+      [
+        defineCase(Picture, {
+          base: { src: new URL('/__ok.svg', document.baseURI).href },
+          images: ['src'],
+          id: 'responsive',
+        }),
+      ],
+      { conditions: ['img-404'], quietMs: 5 },
+    );
+    expect(report.ok).toBe(false);
+    expect(report.cells.map((c) => c.status)).toEqual([
+      'unreached',
+      'unreached',
+    ]);
+    for (const cell of report.cells)
+      expect(cell.unreached[0]).toMatch(/picked another source/);
+  });
+
+  test('an image inserted on the frame after the DOM looked idle is waited for', async () => {
+    let n = 0;
+    function Late() {
+      const ref = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => {
+        let frames = 0;
+        let id = 0;
+        const next = () => {
+          if (++frames < 3) {
+            id = requestAnimationFrame(next);
+            return;
+          }
+          const img = document.createElement('img');
+          img.width = 30;
+          img.height = 30;
+          img.alt = '';
+          img.src = `/__slow/late.png?frame${++n}`;
+          ref.current?.appendChild(img);
+        };
+        id = requestAnimationFrame(next);
+        return () => cancelAnimationFrame(id);
+      }, []);
+      return <div ref={ref} />;
+    }
+    for (let i = 0; i < 4; i++) {
+      const report = await runGallery(
+        [defineCase(Late, { base: {}, id: 'late' })],
+        {
+          conditions: ['base'],
+          quietMs: 0,
+          timeoutMs: 100,
+        },
+      );
+      expect(report.cells[0]!.status).toBe('unreached');
+      expect(report.cells[0]!.unreached[0]).toMatch(
+        /1 image was still loading/,
+      );
+    }
+  });
+
+  test('in the live grid, aria-describedby resolves inside the cell, not a neighbour with the same id', async () => {
+    function Label({ label }: { label: string }) {
+      return (
+        <div>
+          <div
+            aria-describedby="full-label"
+            style={{
+              width: 50,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {label}
+          </div>
+          <div id="full-label" hidden>
+            {label}
+          </div>
+        </div>
+      );
+    }
+    const cases = [
+      defineCase(Label, {
+        base: { label: 'Save' },
+        text: ['label'],
+        id: 'described',
+      }),
+    ];
+    const ci = await runGallery(cases, {
+      conditions: ['long-text'],
+      quietMs: 5,
+    });
+    expect(ci.ok, formatGallery(ci)).toBe(true);
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    let done!: (r: GalleryReport) => void;
+    const ready = new Promise<GalleryReport>((r) => (done = r));
+    root.render(
+      <Gallery
+        cases={cases}
+        conditions={['long-text']}
+        quietMs={5}
+        replayLinks={false}
+        onReport={done}
+      />,
+    );
+    const live = await ready;
+    root.unmount();
+    host.remove();
+    expect(live.ok, formatGallery(live)).toBe(true);
   });
 });

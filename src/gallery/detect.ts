@@ -409,7 +409,10 @@ function detectBrokenImages(ctx: Context): Detected[] {
 function offersFullText(el: Element, container: Element): boolean {
   const full = normalize(el.textContent ?? '');
   if (!full) return true;
-  const doc = el.ownerDocument;
+  // Ids resolve inside the measured cell only: in a live grid, a neighbouring
+  // cell renders the same component with the same ids.
+  const byId = (id: string) =>
+    container.querySelector(`#${cssEscape(id)}`)?.textContent ?? null;
   for (let node: Element | null = el; node; node = node.parentElement) {
     const offered = [
       node.getAttribute('title'),
@@ -418,7 +421,7 @@ function offersFullText(el: Element, container: Element): boolean {
     // A description or label counts only if its text holds the full text.
     for (const name of ['aria-describedby', 'aria-labelledby'])
       for (const id of (node.getAttribute(name) ?? '').split(/\s+/))
-        if (id) offered.push(doc.getElementById(id)?.textContent ?? null);
+        if (id) offered.push(byId(id));
     if (offered.some((value) => value && normalize(value).includes(full)))
       return true;
     if (node === container) break;

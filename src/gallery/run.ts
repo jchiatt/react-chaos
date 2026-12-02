@@ -226,13 +226,18 @@ export async function mountCell(
 
   const errors: unknown[] = [];
   const logged: string[] = [];
-  const failedImages = new Set<string>();
+  const images: ImageEvidence = { failed: new Set(), diverted: new Set() };
   const onImageError = (event: Event) => {
     const target = event.target as HTMLImageElement | null;
-    if (target?.tagName === 'IMG') {
-      failedImages.add(target.getAttribute('src') ?? '');
-      if (target.currentSrc) failedImages.add(target.currentSrc);
-    }
+    if (target?.tagName !== 'IMG' || !target.currentSrc) return;
+    // Only the resource the browser actually selected failed. If that was a
+    // srcset candidate, the src was never tried: remember it as diverted,
+    // since an onError fallback may remove the <img> before it is checked.
+    const selected = absoluteUrl(target.currentSrc, doc);
+    images.failed.add(selected);
+    const src = target.getAttribute('src');
+    if (src && absoluteUrl(src, doc) !== selected)
+      images.diverted.add(absoluteUrl(src, doc));
   };
   let root: Root | undefined;
   const dispose = () => {
@@ -278,7 +283,7 @@ export async function mountCell(
     const cell = await check(run, container, {
       errors,
       logged,
-      failedImages,
+      images,
       settled,
     });
     return { cell, unmount: dispose };
@@ -304,8 +309,10 @@ async function settle(
 ): Promise<Settled> {
   const start = performance.now();
   let last = start;
+  let mutations = 0;
   const observer = new MutationObserver(() => {
     last = performance.now();
+    mutations++;
   });
   observer.observe(container, {
     subtree: true,
@@ -332,16 +339,24 @@ async function settle(
     await frame();
     for (;;) {
       await frame();
-      const now = performance.now();
-      const waiting = pending(now);
-      if (!waiting.length) break;
+      let now = performance.now();
+      let waiting = pending(now);
+      if (!waiting.length) {
+        // Looks ready: watch one more frame, and accept only if nothing
+        // changed in it and it is still ready right before measuring.
+        const before = mutations;
+        await frame();
+        now = performance.now();
+        waiting = pending(now);
+        if (mutations !== before && !waiting.length)
+          waiting = ['the DOM was still changing'];
+        if (!waiting.length) return { done: true, waiting: [], timeoutMs };
+      }
       if (now - start > timeoutMs) return { done: false, waiting, timeoutMs };
     }
   } finally {
     observer.disconnect();
   }
-  await frame();
-  return { done: true, waiting: [], timeoutMs };
 }
 
 function frame(): Promise<void> {
@@ -360,7 +375,7 @@ function frame(): Promise<void> {
 interface Recorded {
   errors: unknown[];
   logged: string[];
-  failedImages: Set<string>;
+  images: ImageEvidence;
   settled: Settled;
 }
 
@@ -396,9 +411,7 @@ async function check(
         `did not settle within ${recorded.settled.timeoutMs} ms (${recorded.settled.waiting.join(', ')}), so the layout measured may not be the final one; raise timeoutMs or fix what never finishes`,
       );
     detected.push(...detectLayout(container));
-    detected.push(
-      ...reach(plan, container, recorded.failedImages, unreached, base),
-    );
+    detected.push(...reach(plan, container, recorded.images, unreached, base));
     if (recorded.logged.length)
       detected.push({
         kind: 'console-error',
@@ -514,15 +527,43 @@ function renderedImageSlots(
   container: HTMLElement,
 ): Set<string> {
   const shown = new Set<string>();
-  const images = Array.from(container.querySelectorAll('img'));
+  const doc = container.ownerDocument;
+  const selected = selectedUrls(container);
   for (const { slot, kind, values } of plan.expect)
     if (
       kind === 'image' &&
       values &&
-      images.some((img) => img.currentSrc === values[0])
+      selected.has(absoluteUrl(values[0]!, doc))
     )
       shown.add(slot);
   return shown;
+}
+
+/** Image failures seen while a cell rendered, as absolute URLs. */
+interface ImageEvidence {
+  /** URLs the browser selected (currentSrc) and failed to load. */
+  failed: Set<string>;
+  /** `src` URLs passed over for another selected source (srcset, <picture>). */
+  diverted: Set<string>;
+}
+
+/** `url` resolved against the document, as currentSrc reports it. */
+export function absoluteUrl(url: string, doc: Document): string {
+  try {
+    return new URL(url, doc.baseURI).href;
+  } catch {
+    return url;
+  }
+}
+
+/** The absolute URLs the <img> elements in the container selected. */
+function selectedUrls(container: HTMLElement): Set<string> {
+  const doc = container.ownerDocument;
+  return new Set(
+    Array.from(container.querySelectorAll('img'))
+      .filter((img) => img.currentSrc)
+      .map((img) => absoluteUrl(img.currentSrc, doc)),
+  );
 }
 
 function findingKey(
@@ -544,7 +585,7 @@ function findingKey(
 function reach(
   plan: CellPlan,
   container: HTMLElement,
-  failedImages: Set<string>,
+  seen: ImageEvidence,
   unreached: string[],
   base: CellRun['base'],
 ): Detected[] {
@@ -564,11 +605,19 @@ function reach(
   for (const { slot, kind, values } of plan.expect) {
     if (values === null) continue;
     if (kind === 'image') {
-      const src = values[0]!;
+      // Compare absolute URLs: currentSrc is absolute, a slot may be relative.
+      const doc = container.ownerDocument;
+      const src = absoluteUrl(values[0]!, doc);
       const images = Array.from(container.querySelectorAll('img'));
-      if (failedImages.has(src)) continue; // the browser tried it and it failed
-      if (images.some((img) => img.currentSrc === src)) continue;
-      if (images.some((img) => img.getAttribute('src') === src)) {
+      if (seen.failed.has(src)) continue; // the browser tried it and it failed
+      if (selectedUrls(container).has(src)) continue;
+      if (
+        seen.diverted.has(src) ||
+        images.some((img) => {
+          const attr = img.getAttribute('src');
+          return attr !== null && absoluteUrl(attr, doc) === src;
+        })
+      ) {
         unreached.push(
           `image slot "${slot}" is in src, but the browser picked another source (srcset or <picture>), so the image was never tried`,
         );
@@ -581,7 +630,11 @@ function reach(
       if (plan.condition !== 'base' && base?.images.has(slot)) continue;
       const background = Array.from(
         container.querySelectorAll<HTMLElement>('[style]'),
-      ).some((el) => el.style.backgroundImage.includes(src));
+      ).some(
+        (el) =>
+          el.style.backgroundImage.includes(values[0]!) ||
+          el.style.backgroundImage.includes(src),
+      );
       if (background && plan.condition === 'base') continue;
       unreached.push(
         background
