@@ -32,11 +32,22 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./experiment": {
+      "import": {
+        "types": "./dist/experiment.d.ts",
+        "default": "./dist/experiment.js"
+      },
+      "require": {
+        "types": "./dist/experiment.d.cts",
+        "default": "./dist/experiment.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "experiment"
   ],
   "scripts": {
     "build": "tsup && node scripts/esm-entry.mjs",
