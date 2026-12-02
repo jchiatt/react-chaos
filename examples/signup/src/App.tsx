@@ -86,7 +86,9 @@ function MemberCard({ member }: { member: Signup }) {
       <p className="member-name">{member.name}</p>
       <p className="member-meta">{member.email}</p>
       {member.website && (
-        // With the website bug planted, javascript:alert(1) is a working link here.
+        // With the website bug planted, javascript:alert(1) reaches this href.
+        // React 19 blocks javascript: URLs here; an email, a server-rendered
+        // page or another renderer showing the stored value might not.
         <a className="member-link" href={member.website}>
           Visit their website →
         </a>

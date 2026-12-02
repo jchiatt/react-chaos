@@ -39,7 +39,7 @@ All four live in [`src/schema.ts`](./src/schema.ts) and [`src/SignupForm.tsx`](.
 
 **2. Name: `maxLength={20}` against `.max(40)`.** The input stops at 20 UTF-16 units without a word, though the schema allows 40, and it counts units, not characters: a family emoji is eleven, so it gets cut in half and the schema accepts the broken text. Causes: `name: maxlength=20 cuts text the schema allows` and `name: maxlength=20 splits characters`. The fix drops `maxLength` and lets the schema's message say when a name is too long.
 
-**3. Website: `z.url()` accepts `javascript:`.** `z.url()` accepts any scheme, and the member card renders the website as a link, so `javascript:alert(1)` runs when clicked. Cause: `website: the schema accepts a URL that runs script` (`javascript:`, `JaVaScRiPt:`, `data:`). The fix is `z.url({ protocol: /^https?$/ })`.
+**3. Website: `z.url()` accepts `javascript:`.** `z.url()` accepts any scheme, so `javascript:alert(1)` is stored and sent as a member's website. The member card renders it as a link, where React 19 blocks `javascript:` URLs (it swaps in one that throws); an email, a server-rendered page or another renderer showing the stored value might not. Cause: `website: the schema accepts a URL that runs script` (`javascript:`, `JaVaScRiPt:`, `data:`). The fix is `z.url({ protocol: /^https?$/ })`.
 
 **4. Email: an inline check that drifted from the schema.** The form gates on `/^\S+@\S+$/` while the server uses `z.email()`, so `ann@localhost` is sent; and the inline error is shown but not linked to the field, with no `aria-invalid`. Causes: `email: the form submits values the schema refuses` and `email: its error is not announced`. The fix gates on the same schema and links the error with `aria-describedby`.
 

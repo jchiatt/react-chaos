@@ -25,7 +25,7 @@ export const BUGS: Record<
   website: {
     title: 'Website: z.url() accepts javascript:',
     planted:
-      'z.url() accepts any scheme, and the member card renders the website as a link, so javascript:alert(1) runs.',
+      "z.url() accepts any scheme, so javascript:alert(1) is stored and sent as a website. React blocks it in this card's link; anything else that renders the stored value as a link might not.",
     fixed: 'z.url({ protocol: /^https?$/ }) accepts web addresses only.',
   },
   email: {
