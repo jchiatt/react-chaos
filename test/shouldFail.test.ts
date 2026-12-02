@@ -22,6 +22,15 @@ describe('shouldFail', () => {
     }
   });
 
+  test.each([2, 1.0001, -1, -0.0001, NaN, Infinity])(
+    'throws a RangeError for probability %s',
+    (probability) => {
+      expect(() => shouldFail({ seed: 's', id: 'x', probability })).toThrow(
+        RangeError,
+      );
+    },
+  );
+
   test.each([0.1, 0.3, 0.5, 0.9])(
     'fails about %s of ids across many ids',
     (probability) => {

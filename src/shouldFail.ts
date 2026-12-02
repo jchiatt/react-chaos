@@ -10,14 +10,21 @@ export interface ShouldFailInput {
 /**
  * Decides whether `id` fails under `seed`. Pure: the same input always gives
  * the same answer, so React's retries and StrictMode's double render agree.
+ * Throws a `RangeError` when `probability` is not a number from 0 to 1.
  */
 export function shouldFail({
   seed,
   id,
   probability,
 }: ShouldFailInput): boolean {
-  if (probability <= 0) return false;
-  if (probability >= 1) return true;
+  // `!(… && …)` also catches NaN, which every comparison rejects.
+  if (!(probability >= 0 && probability <= 1)) {
+    throw new RangeError(
+      `react-chaos: "${id}" needs probability 0 to 1 (or level 0 to 10), got ${probability}.`,
+    );
+  }
+  if (probability === 0) return false;
+  if (probability === 1) return true;
   return hash(`${seed}\u0000${id}`) / 2 ** 32 < probability;
 }
 

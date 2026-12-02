@@ -22,4 +22,15 @@ describe('readChaosSeedFromLocation', () => {
     window.history.replaceState(null, '', '/?chaos=from-url');
     expect(readChaosSeedFromLocation()).toBe('from-url');
   });
+
+  test('an empty ?chaos= is the seed "" and still wins over localStorage', () => {
+    window.localStorage.setItem('chaos', 'stored');
+    window.history.replaceState(null, '', '/?chaos=');
+    expect(readChaosSeedFromLocation()).toBe('');
+  });
+
+  test('an empty localStorage value is the seed ""', () => {
+    window.localStorage.setItem('chaos', '');
+    expect(readChaosSeedFromLocation()).toBe('');
+  });
 });

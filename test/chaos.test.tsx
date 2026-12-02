@@ -32,24 +32,24 @@ function Boundary({ children }: { children: ReactNode }) {
   );
 }
 
-/** The first id (of the form `${prefix}-n`) whose decision under `seed` is `fail`. */
-function findId(
-  seed: string,
-  probability: number,
-  fail: boolean,
-  prefix = 'c',
-) {
-  for (let i = 0; ; i++) {
-    const id = `${prefix}-${i}`;
-    if (shouldFail({ seed, id, probability }) === fail) return id;
-  }
-}
+// Fixed ids for seed 'strict' at p = 0.5, checked below so a regression in
+// shouldFail fails loudly instead of silently changing what the test covers.
+const STRICT_IDS = { pass: 'c-0', fail: 'c-2' } as const;
 
 describe('decisions agree across renders', () => {
+  test('the fixed ids decide as expected', () => {
+    expect(
+      shouldFail({ seed: 'strict', id: STRICT_IDS.pass, probability: 0.5 }),
+    ).toBe(false);
+    expect(
+      shouldFail({ seed: 'strict', id: STRICT_IDS.fail, probability: 0.5 }),
+    ).toBe(true);
+  });
+
   test.each([true, false])(
     'StrictMode, retries and re-renders agree when the decision is fail=%s',
     (fail) => {
-      const id = findId('strict', 0.5, fail);
+      const id = fail ? STRICT_IDS.fail : STRICT_IDS.pass;
       let renders = 0;
       function Probe() {
         renders++;
@@ -268,6 +268,44 @@ describe('the thrown error', () => {
       </ChaosProvider>,
     );
     expect(caught[0]).toBeInstanceOf(RangeError);
+  });
+
+  test.each([2, -1, NaN])(
+    'probability %s is a RangeError, as it is from shouldFail',
+    (probability) => {
+      caught.length = 0;
+      render(
+        <ChaosProvider enabled>
+          <Boundary>
+            <Chaos id="bad" probability={probability}>
+              content
+            </Chaos>
+          </Boundary>
+        </ChaosProvider>,
+      );
+      expect(caught[0]).toBeInstanceOf(RangeError);
+      expect(() => shouldFail({ seed: 's', id: 'bad', probability })).toThrow(
+        RangeError,
+      );
+    },
+  );
+
+  test('an empty seed is a seed, not a request for a random one', () => {
+    caught.length = 0;
+    const random = vi.spyOn(Math, 'random');
+    render(
+      <ChaosProvider enabled seed="outer">
+        <ChaosProvider seed="">
+          <Boundary>
+            <Chaos id="empty-seed" probability={1}>
+              content
+            </Chaos>
+          </Boundary>
+        </ChaosProvider>
+      </ChaosProvider>,
+    );
+    expect(random).not.toHaveBeenCalled();
+    expect(caught[0]).toMatchObject({ name: 'ChaosError', seed: '' });
   });
 });
 

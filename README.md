@@ -101,7 +101,7 @@ const seed = readChaosSeedFromLocation();
 </ChaosProvider>;
 ```
 
-`readChaosSeedFromLocation()` returns the value of `?chaos=<seed>` in the URL, or else `localStorage.chaos`, or `undefined`. Open `https://preview.example.com/?chaos=qa-1` to turn chaos on for one visit, or run `localStorage.setItem('chaos', 'qa-1')` in the console to keep it on across pages. `localStorage.removeItem('chaos')` turns it off again.
+`readChaosSeedFromLocation()` returns the value of `?chaos=<seed>` in the URL, or else `localStorage.chaos`, or `undefined`. Open `https://preview.example.com/?chaos=qa-1` to turn chaos on for one visit, or run `localStorage.setItem('chaos', 'qa-1')` in the console to keep it on across pages. `localStorage.removeItem('chaos')` turns it off again. An empty value is still a seed: `?chaos=` turns chaos on with the seed `''`.
 
 Only call it where you are happy for anyone with the link to turn chaos on, such as preview or staging builds. The library never reads the URL by itself.
 
@@ -114,6 +114,8 @@ import { shouldFail } from 'react-chaos';
 
 shouldFail({ seed: 'qa-1', id: 'cart', probability: 0.3 }); // the same answer every time
 ```
+
+A probability outside 0 to 1, or `NaN`, throws a `RangeError`, from `shouldFail` and from the components alike.
 
 - **The same seed replays the same failures,** on every render, every reload and every machine. The error's message and its `seed` field tell you which seed to replay.
 - **A new seed rolls again.**

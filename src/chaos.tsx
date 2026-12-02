@@ -4,6 +4,7 @@ import {
   useContext,
   useMemo,
   type ComponentType,
+  type ReactElement,
   type ReactNode,
 } from 'react';
 import { ChaosError } from './ChaosError';
@@ -11,15 +12,15 @@ import { shouldFail } from './shouldFail';
 
 export interface WithChaosOptions {
   /** Chance of failure, 0 to 1. Wins over `level` when both are given. */
-  probability?: number;
+  probability?: number | undefined;
   /** Chance of failure as 1 to 10, read as `level / 10`. */
-  level?: number;
+  level?: number | undefined;
   /** Message for the thrown `ChaosError`. */
-  message?: string;
+  message?: string | undefined;
   /** Stable name for the decision. Defaults to the component's displayName or name. */
-  id?: string;
+  id?: string | undefined;
   /** Turns chaos on or off here, overriding `<ChaosProvider enabled>`. */
-  enabled?: boolean;
+  enabled?: boolean | undefined;
 }
 
 export interface ChaosOptions extends WithChaosOptions {
@@ -28,11 +29,11 @@ export interface ChaosOptions extends WithChaosOptions {
 
 export interface ChaosProviderProps {
   /** Seed for every decision below. Defaults to one random seed per page load. */
-  seed?: string;
+  seed?: string | undefined;
   /** Default chance of failure for components that set neither probability nor level. */
-  probability?: number;
+  probability?: number | undefined;
   /** Turns chaos on for everything below. Off unless set. */
-  enabled?: boolean;
+  enabled?: boolean | undefined;
   children?: ReactNode;
 }
 
@@ -46,7 +47,7 @@ export function ChaosProvider({
   probability,
   enabled,
   children,
-}: ChaosProviderProps) {
+}: ChaosProviderProps): ReactElement {
   const outer = useContext(ChaosContext);
   const value = useMemo(
     () => ({
@@ -76,11 +77,6 @@ export function useChaos(options: ChaosOptions): void {
     (options.level === undefined ? undefined : options.level / 10) ??
     settings.probability ??
     DEFAULT_PROBABILITY;
-  if (!(probability >= 0 && probability <= 1)) {
-    throw new RangeError(
-      `react-chaos: "${options.id}" needs probability 0 to 1 or level 0 to 10, got ${probability}.`,
-    );
-  }
   // One random seed per page load when none is given; the error reports it for replay.
   const seed =
     settings.seed ?? (sessionSeed ??= Math.random().toString(36).slice(2, 10));
@@ -99,7 +95,7 @@ export function useChaos(options: ChaosOptions): void {
 export function Chaos({
   children,
   ...options
-}: ChaosOptions & { children?: ReactNode }) {
+}: ChaosOptions & { children?: ReactNode }): ReactElement {
   useChaos(options);
   return <>{children}</>;
 }
