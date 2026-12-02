@@ -173,20 +173,29 @@ import { Chaos, ChaosProvider } from 'react-chaos';
 
 ## Measuring the blast radius
 
+> New in 2.1, which is not published yet: the 2.0.0 package on npm does not have `SteadyState`, `react-chaos/experiment`, targeted `faults` or `readChaosFaultsFromLocation`.
+
 Trying seeds by hand answers Dail's question one guess at a time. `runBlastRadius` answers it for every chaos site at once, the way a chaos experiment should: define steady state, inject one fault, measure what broke, compare with the hypothesis, and repeat for every fault.
 
-Mark the parts of the page that matter to users with `<SteadyState id>`, next to the chaos sites you already have:
+Mark the parts of the page that matter to users with `<SteadyState id>`, next to the chaos sites you already have. A region belongs inside the boundary that should take it down:
 
 ```tsx
 import { Chaos, SteadyState } from 'react-chaos';
 
-<SteadyState id="recommendations">
-  <ErrorBoundary fallback={<p>No recommendations right now.</p>}>
+<ErrorBoundary fallback={<p>Header unavailable.</p>}>
+  <SteadyState id="header">
+    <Chaos id="header">
+      <Header />
+    </Chaos>
+  </SteadyState>
+</ErrorBoundary>
+<ErrorBoundary fallback={<p>No recommendations right now.</p>}>
+  <SteadyState id="recommendations">
     <Chaos id="recommendations">
       <Recommendations />
     </Chaos>
-  </ErrorBoundary>
-</SteadyState>
+  </SteadyState>
+</ErrorBoundary>
 <SteadyState id="checkout">
   <ErrorBoundary fallback={<p>Checkout failed. Your card was not charged.</p>}>
     <SteadyState id="card">
@@ -201,11 +210,11 @@ import { Chaos, SteadyState } from 'react-chaos';
 </SteadyState>;
 ```
 
-Then sweep it, in a test or anywhere you can mount React:
+Then sweep it, in a test or anywhere you can mount React. The runner lives in `react-chaos/experiment`, so it stays out of your app's bundle; it shares one instance with `react-chaos`, whether either is loaded as ESM or CommonJS.
 
 ```tsx
 import { render } from '@testing-library/react';
-import { formatBlastRadius, runBlastRadius } from 'react-chaos';
+import { formatBlastRadius, runBlastRadius } from 'react-chaos/experiment';
 
 test('every fault is contained', async () => {
   const report = await runBlastRadius(<Shop />, {
@@ -215,15 +224,27 @@ test('every fault is contained', async () => {
 });
 ```
 
-The sweep renders the app once with chaos on and no faults, and collects every chaos site and every region that rendered: nobody keeps a list. Then it mounts the app once per site with only that site failing, waits for it to settle, and records which regions are still up. A region is up while it is mounted and committed; a boundary that swaps it for a fallback takes it down. Sites and regions report from effects, so StrictMode's double render and React's retries do not skew the result. The one note taken during render is that a fault fired, from the render that throws it and never commits; it only adds the id to a set, so repeated renders agree.
+Outside a sweep, `<SteadyState>` renders its children and nothing else, and a chaos site costs what it did in 2.0: one context read.
 
-### The hypothesis
+### How a sweep runs
 
-You do not write one per fault. The tree already says most of it:
+1. **Discover.** Mount the app with every chaos site on and no fault, wait for it to settle, and collect every site and region on screen. Nobody keeps a list.
+2. **For each fault,** mount the app afresh and wait for it to settle: that is the steady state. Then inject the fault: every instance of that site on screen re-renders and throws a `ChaosError` with `targeted: true`. Wait for the app to settle again, record which regions are still up, and unmount.
 
-- **A region survives every fault outside it.** If `recommendations` fails, `checkout` must stay up. When it goes down, the report calls that `spread`: a boundary is missing, or one boundary holds two features.
-- **A region may go down with a fault inside it,** with a site it sits inside, or with a site of its own id. A region inside a region that went down is never blamed separately: the outer one carries the violation, if there is one.
-- **A region that `requires` another goes down with it.** If `card` is down and `pay` is still up, the report calls that `half-alive`: Dail's half-working checkout, whose Pay button stayed on screen after the card input crashed. A boundary is too low.
+The app has settled when, for `quietMs`, no site or region has mounted or unmounted and no fault has been thrown. Sites and regions report from effects, so only what React committed counts, and StrictMode's double render and React's retries do not change the result.
+
+### The rules
+
+These are the whole contract.
+
+- **Reached.** A fault counts only with committed evidence: an instance of its site that was on screen threw it and a commit then removed that instance, as a boundary does when it swaps in its fallback, or the error escaped every boundary. A throw in render work React threw away, such as a transition it abandoned, proves nothing. A fault without evidence is `unreached`.
+- **Down.** A region is down when an instance of it that was on screen before the fault is gone after it.
+- **Allowed.** A region may go down when it has the fault's id, holds an instance of the site that threw, or sits inside the fault's site; and, from there, when a region it sits inside or `requires` went down as allowed. Nothing else gives permission: an unrelated region that went down never excuses another.
+- **Spread.** Any other region that went down. Each loss is reported once, at its source: a lost region that sits inside, or requires, another lost region is not reported separately, unless the two lead back to each other.
+- **Half-alive.** A region that stayed up while a region it `requires` went down: Dail's half-working checkout, whose Pay button stayed on screen after the card input crashed. A boundary is too low.
+- **Escaped.** No boundary in the app caught the error, so the whole app went down. That fails on its own, whatever the regions did.
+
+Each row's `outcome` is `contained` (reached, no violation), `violated`, `escaped` or `unreached`. The report is `ok` only when every row is `contained` and the experiment had no problems.
 
 ### The report
 
@@ -231,52 +252,51 @@ You do not write one per fault. The tree already says most of it:
 
 ```ts
 {
-  ok: false,                       // healthy baseline, every fault fired, no violation
+  ok: false,                       // no problems, every fault contained
   sites: ['header', 'recommendations', 'card-input'],
   regions: [{ id: 'checkout', requires: [] }, { id: 'pay', requires: ['card'] }, …],
   problems: [],                    // e.g. the app crashed with no faults injected
   rows: [{
     fault: 'card-input',
-    outcome: 'violated',           // or 'contained', or 'unreached'
+    outcome: 'violated',           // or 'contained', 'escaped', 'unreached'
     regions: { checkout: 'up', card: 'down', pay: 'up', … },
-    escaped: false,                // true when no boundary caught it
     violations: [{ fault: 'card-input', region: 'pay', kind: 'half-alive', message: '…' }],
     replay: '?chaos-fault=card-input',
   }, …],
   violations: [/* every row's, in order */],
-  summary: { faults: 3, contained: 2, violated: 1, unreached: 0 },
+  summary: { faults: 3, contained: 2, violated: 1, escaped: 0, unreached: 0 },
 }
 ```
 
 `formatBlastRadius(report)` prints it as a table for CI logs. Had the card input above a boundary of its own, leaving the Pay button outside it, the table would read:
 
 ```text
-Blast radius: 2 of 3 faults contained, 1 violated, 0 unreached. NOT OK
+Blast radius: 2 of 3 faults contained, 1 violated, 0 escaped, 0 unreached. NOT OK
 
 fault \ region   header  recommendations  checkout  card  pay
 header           ○       ●                ●         ●     ●    ✓ contained
 recommendations  ●       ○                ●         ●     ●    ✓ contained
 card-input       ●       ●                ●         ○     ✗    ✗ violated
 
-● up   ○ down, allowed   ✗ hypothesis broken   · fault never fired
+● up   ○ down, allowed   ✗ hypothesis broken   · not reached
 
 Violations:
   ✗ card-input → pay (half-alive): "pay" stayed up while "card", which it requires, was down.
     replay: ?chaos-fault=card-input
 ```
 
-A fault that never fired, because its site did not render, is `unreached`. It proves nothing, so it is never counted as contained and the report is not `ok`. Sites that render only after a click are not discovered; list them in `faults` and the report shows whether they were reached. Listing the sites you expect also catches one that quietly stopped rendering. A sweep that finds no sites or no regions, or a mount that is still changing at `timeoutMs`, is a problem, not a pass.
+An `unreached` row proves nothing, so it is never counted as contained and the report is not `ok`. Sites that render only after a click are not discovered; list them in `faults` and the report shows whether they were reached. Listing the sites you expect also catches one that quietly stopped rendering. A sweep that finds no sites or no regions, an app that is still changing at `timeoutMs`, or a region that was up in discovery but not before a fault, is a problem, not a pass.
 
 | Option      | Meaning                                                                                                                            |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `mount`     | Required. Mounts an element and returns an unmount function or an object with `unmount()`, such as React Testing Library's result. |
 | `faults`    | Fault ids to inject besides the discovered sites.                                                                                  |
-| `quietMs`   | How long nothing may change before a mount counts as settled. Default 50.                                                          |
-| `timeoutMs` | The longest one mount may take to settle. Default 2000.                                                                            |
-| `settle`    | Your own wait, instead of `quietMs`.                                                                                               |
+| `quietMs`   | How long nothing may change before the app counts as settled. Default 50.                                                          |
+| `timeoutMs` | The longest one wait for the app to settle may take. Default 2000.                                                                 |
+| `settle`    | Your own wait, instead of `quietMs`. It runs after discovery's mount, and before and after each fault.                             |
 | `onRow`     | Called with each row as it finishes, for progress.                                                                                 |
 
-In a browser, mount into a detached container with `createRoot`. The [storefront example](./examples/storefront) runs the sweep live in its Chaos Lab panel and again headless in Vitest.
+In a browser, give each mount its own `createRoot` in a container attached to the page but out of sight. The [storefront example](./examples/storefront) runs the sweep live in its Chaos Lab panel, in an off-screen, `inert` host, and again headless in Vitest.
 
 ### Replaying one fault
 
@@ -301,16 +321,17 @@ const faults = readChaosFaultsFromLocation(); // ?chaos-fault=card-input
 </ChaosProvider>;
 ```
 
-A targeted `ChaosError` has `targeted: true`.
+A targeted `ChaosError` has `targeted: true`. A replay fails the site from its first render, while the sweep breaks it once the page is on screen; boundaries catch both the same way.
 
 ### Limits
 
-- Pass the app to `runBlastRadius` without your own `ChaosProvider` switch, or with it: the experiment turns every site on and decides which one fails, whatever the providers inside say. A site with its own `enabled={false}` stays off and is not discovered.
+- Pass the app to `runBlastRadius` with or without your own `ChaosProvider`: the sweep turns every site on and decides which one fails, whatever the providers inside say. A site with its own `enabled={false}` stays off and is not discovered.
 - `useChaos` cannot see what its component renders, so a region inside a component that calls `useChaos` looks like it sits outside that site. Give the region the site's id, or use `<Chaos>` or `withChaos`, which do tell the regions below them.
 - Only render errors are injected, the kind error boundaries catch. Event handlers, effects and async code are not.
-- Suspense works when the sweep waits long enough. React keeps a fallback on screen for up to 300 ms in React 19 (500 ms in 18) after it appears, so an app that suspends needs `quietMs` of about 400 (600 for React 18), or its own `settle`. A site that has not loaded yet is not discovered.
+- The fault lands as an urgent update on what is on screen. A site that mounts only later is not reached. When the fallback that catches it suspends inside a Suspense boundary already on screen, React hides the old content instead of removing it, so the row is `unreached`.
+- Suspense works when the sweep waits long enough. React keeps a fallback on screen for up to 300 ms in React 19 (500 ms in 18) after it appears, so an app that suspends needs `quietMs` of about 400 (600 for React 18), or its own `settle`.
 - The default wait uses real timers; with fake timers, pass `settle`.
-- Repeated ids share one site and one region, as they share one decision.
+- Repeated ids share one decision: every instance of a site fails together. Each instance of a region is judged on its own.
 
 ## Migrating from 0.1 or 1.0
 
