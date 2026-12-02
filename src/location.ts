@@ -18,3 +18,19 @@ export function readChaosSeedFromLocation(): string | undefined {
     return undefined; // storage can be blocked, e.g. in some private modes
   }
 }
+
+/** The query parameter that holds a targeted fault, repeatable. */
+export const CHAOS_FAULT_KEY = 'chaos-fault';
+
+/**
+ * Reads targeted faults from `?chaos-fault=<id>` in the URL, which may repeat,
+ * for `<ChaosProvider faults>`. Each blast-radius row's `replay` is such a
+ * query string. Returns `undefined` when there is none or there is no browser.
+ */
+export function readChaosFaultsFromLocation(): string[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const faults = new URLSearchParams(window.location.search).getAll(
+    CHAOS_FAULT_KEY,
+  );
+  return faults.length ? faults : undefined;
+}
