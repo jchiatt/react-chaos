@@ -141,3 +141,28 @@ jobs:
       - name: Form fuzz, fixed and planted (Vitest Browser Mode)
         run: npm test
       - run: npm run build
+
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            site/package-lock.json
+            examples/*/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run typecheck
+      - name: The front page, its components, the outputs on show and the guides' samples
+        run: npm test
+      - name: Build it as Vercel does, with the examples
+        run: npm run build
+      - name: Every built page in Chromium
+        run: npm run test:built

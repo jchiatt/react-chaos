@@ -1,0 +1,80 @@
+---
+import Logo from './Logo.astro';
+---
+
+<div class="site-footer">
+  <Logo size={40} />
+  <p>
+    React Chaos is written by <a href="https://www.jchiatt.com">J.C. Hiatt</a> and free to use under
+    the <a href="https://github.com/jchiatt/react-chaos/blob/master/LICENSE">MIT licence</a>.
+  </p>
+  <p>
+    <a href="https://github.com/jchiatt/react-chaos">Source</a>
+    <a href="https://www.npmjs.com/package/react-chaos">npm</a>
+    <a href="https://github.com/jchiatt/react-chaos/issues">Report a problem</a>
+    <a href="/releases/rss.xml">RSS</a>
+  </p>
+</div>
+
+<script>
+  // The search button shows its shortcut, so its name has it too, word for word.
+  const search = document.querySelector('site-search button[data-open-modal]');
+  if (search) {
+    for (const key of search.querySelectorAll('kbd')) key.before(' ');
+    search.ariaLabel = search.textContent.trim().replace(/\s+/g, ' ');
+  }
+
+  // Says on the element which of its sides has more behind it (tokens.css shows it).
+  const wide = document.querySelectorAll<HTMLElement>(
+    '.output, .grid-scroll, .astro-code, .expressive-code pre, .sl-markdown-content table',
+  );
+  const mark = (element: HTMLElement) => {
+    const { scrollLeft, scrollWidth, clientWidth } = element;
+    // What scrolls has to be reachable from the keyboard.
+    if (scrollWidth > clientWidth) element.tabIndex = 0;
+    const more = [];
+    if (scrollLeft > 4) more.push('start');
+    if (scrollWidth - clientWidth - scrollLeft > 4) more.push('end');
+    element.dataset.more = more.join(' ');
+  };
+  const sizes = new ResizeObserver((all) => {
+    for (const { target } of all) mark(target as HTMLElement);
+  });
+  for (const [i, element] of [...wide].entries()) {
+    // Blocks of code are places to go to once they scroll, and places need names.
+    if (element.localName === 'pre' && !element.ariaLabel) {
+      const title = element.closest('figure')?.querySelector('.title');
+      element.ariaLabel = `Code ${i + 1}: ${title?.textContent || element.dataset.language || 'text'}`;
+    }
+    sizes.observe(element);
+    element.addEventListener('scroll', () => mark(element), { passive: true });
+  }
+</script>
+
+<style>
+  .site-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 2rem;
+    font: 400 0.9375rem/1.5 var(--sans);
+    color: var(--ink-2);
+  }
+  .site-footer p {
+    margin: 0;
+  }
+  .site-footer p:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.25rem;
+    margin-inline-start: auto;
+  }
+  .site-footer a {
+    padding-block: 0.25rem;
+    color: inherit;
+    text-underline-offset: 0.2em;
+  }
+  .site-footer a:hover {
+    color: var(--ink);
+  }
+</style>

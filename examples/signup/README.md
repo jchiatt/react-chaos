@@ -26,7 +26,7 @@ The dark panel runs `fuzzForm` in your browser, against the form you can see: it
 
 - **Planted / Fixed** switches each bug on its own (`?fixed=tip,name`, or `?form=fixed` for all four).
 - **Fuzz this form** runs every case, about 80, and lists the causes it found. With bugs planted, it says whether it found exactly the causes CI expects.
-- **Click a cause or a row** to type that case into the form slowly, and watch the browser rewrite it: `1,5` lands in the tip field as `15` in Chrome, and the member card says you tipped $15.00.
+- **Click a cause or a row** to type that case into the form slowly, and watch the browser rewrite it: `1,5` lands in the tip field as `15` in Chrome, and the member card says you tipped $15.00. The address then leads to that case (`?case=tip/locale-comma`), and **Put my entries back** returns what you had typed yourself.
 - **Copy as text** copies the `formatFormFuzz` report.
 
 The panel uses `pageDriver()`, which types through the browser's own editing. CI uses Playwright's keyboard (`vitestDriver`); on this form the two drivers find the same 29 findings from the same 7 causes in Chromium.

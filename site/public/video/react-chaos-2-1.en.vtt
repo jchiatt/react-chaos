@@ -1,0 +1,256 @@
+WEBVTT
+
+00:00:01.200 --> 00:00:05.120
+React Chaos makes your components throw
+on purpose, so you can see
+
+00:00:05.140 --> 00:00:08.710
+what your error boundaries really do
+before your users do.
+
+00:00:09.072 --> 00:00:12.710
+Version two point one adds three tools
+that tell you what broke.
+
+00:00:14.183 --> 00:00:17.505
+The library grew out of one
+question from Brandon Dail.
+
+00:00:17.525 --> 00:00:21.397
+If this component crashes, should
+its siblings also crash?
+
+00:00:21.417 --> 00:00:25.093
+Until now, React Chaos answered it
+one random seed at a time.
+
+00:00:26.633 --> 00:00:31.975
+The first tool, Blast Radius, answers it
+for every chaos site at once.
+
+00:00:32.035 --> 00:00:35.613
+You mark the parts users care about as
+steady state regions, and
+
+00:00:35.633 --> 00:00:37.575
+a region can require another:
+
+00:00:37.723 --> 00:00:40.023
+Pay should go down when the
+card input does.
+
+00:00:40.883 --> 00:00:45.673
+Then one call, run blast radius,
+finds every chaos site,
+
+00:00:45.693 --> 00:00:50.835
+fails each one alone in a fresh copy of the app,
+and checks which regions survived.
+
+00:00:50.855 --> 00:00:55.552
+Every fault comes back contained,
+violated, escaped, or unreached.
+
+00:00:56.050 --> 00:01:00.402
+Here it is on Kiln, a small ceramics shop
+with two planted boundary bugs.
+
+00:01:00.842 --> 00:01:03.824
+The Chaos Lab runs the sweep
+live in the browser.
+
+00:01:03.844 --> 00:01:06.550
+Three faults are contained, and
+three are violated.
+
+00:01:07.917 --> 00:01:10.642
+One boundary wraps the whole sidebar.
+
+00:01:10.662 --> 00:01:14.717
+When the recommendations crash, the bag and
+the checkout vanish with them.
+
+00:01:15.001 --> 00:01:18.587
+That is spread: a region went down
+from a fault outside it.
+
+00:01:19.483 --> 00:01:22.505
+The other boundary wraps only
+the card field.
+
+00:01:22.535 --> 00:01:27.257
+The card crashes, its fallback appears, and
+the Pay button stays clickable.
+
+00:01:27.277 --> 00:01:31.537
+That is the half-working checkout, and
+the sweep calls it half-alive.
+
+00:01:31.950 --> 00:01:36.112
+Click any row, and the store reopens
+with exactly that fault.
+
+00:01:36.132 --> 00:01:40.482
+With the fixed boundaries every fault
+is contained, and in CI the
+
+00:01:40.502 --> 00:01:42.880
+same sweep fails the build
+when one is not.
+
+00:01:44.467 --> 00:01:48.109
+Error boundaries are one way a
+component library fails.
+
+00:01:48.129 --> 00:01:49.807
+Layout is the quieter way.
+
+00:01:50.111 --> 00:01:53.867
+Screenshot tests only flag a change, so
+a button that has clipped
+
+00:01:53.887 --> 00:01:56.157
+its label since the day it
+shipped is the baseline.
+
+00:01:57.150 --> 00:02:02.542
+The second tool, the Disaster Gallery, renders
+each component under twelve conditions.
+
+00:02:02.832 --> 00:02:07.332
+Its own props, then long
+translations, unbreakable emails,
+
+00:02:07.352 --> 00:02:11.919
+right to left text, empty and huge
+data, a broken image,
+
+00:02:11.939 --> 00:02:14.800
+a narrow column, and text at double size.
+
+00:02:15.383 --> 00:02:20.525
+You name each component's props, and
+which hold text, images or rows.
+
+00:02:20.545 --> 00:02:22.497
+Storybook stories work too.
+
+00:02:22.517 --> 00:02:27.303
+Nine detectors then find real breakage in a
+real browser, with no baseline image.
+
+00:02:28.317 --> 00:02:32.669
+Kiln UI is seven components, each
+with one planted bug.
+
+00:02:32.689 --> 00:02:34.791
+What broke is outlined in red.
+
+00:02:34.811 --> 00:02:38.957
+A clipped button, a badge that fails
+contrast, a toast action drawn
+
+00:02:38.977 --> 00:02:42.547
+over its message, and breadcrumbs that
+crash when the list is empty.
+
+00:02:43.450 --> 00:02:47.049
+Switch to the fixed components, and
+the grid comes back clean.
+
+00:02:47.069 --> 00:02:50.610
+On a run against Radix Themes, all
+twelve of its layout findings
+
+00:02:50.630 --> 00:02:52.092
+held up on inspection.
+
+00:02:54.267 --> 00:02:57.586
+A form makes three promises
+about every value:
+
+00:02:57.606 --> 00:03:01.474
+the schema, the form, and what gets
+submitted all agree.
+
+00:03:01.494 --> 00:03:04.797
+Browsers and schema defaults break
+those promises quietly.
+
+00:03:05.517 --> 00:03:09.957
+The third tool, form fuzz, types seeded
+hostile input into the real
+
+00:03:09.977 --> 00:03:15.309
+form, one field at a time, in a real
+browser, and compares three answers:
+
+00:03:15.329 --> 00:03:18.531
+the schema's, the form's, and
+the payload's.
+
+00:03:18.591 --> 00:03:23.081
+It works with any Standard Schema, like
+Zod, Valibot or ArkType.
+
+00:03:23.650 --> 00:03:27.005
+Kiln Club is a signup form with
+four planted bugs.
+
+00:03:27.429 --> 00:03:31.190
+The Fuzz Lab runs about eighty cases
+against it, and reports twenty-nine
+
+00:03:31.210 --> 00:03:33.780
+findings from exactly seven causes.
+
+00:03:34.450 --> 00:03:39.330
+Type one comma five as a tip, the way much
+of Europe writes one and a half.
+
+00:03:39.350 --> 00:03:44.124
+Chrome's number input turns it into
+fifteen, the schema accepts fifteen,
+
+00:03:44.144 --> 00:03:47.140
+and the member card says you
+tipped fifteen dollars.
+
+00:03:47.160 --> 00:03:48.480
+Firefox sends zero.
+
+00:03:50.250 --> 00:03:54.669
+A length limit of twenty code units
+cuts a family emoji in half.
+
+00:03:54.689 --> 00:03:57.402
+A javascript link gets stored as
+a member's website.
+
+00:03:57.824 --> 00:04:01.740
+And the email error shows on screen, but
+is never linked to its field,
+
+00:04:01.984 --> 00:04:03.750
+so a screen reader is not told.
+
+00:04:04.350 --> 00:04:06.162
+It even caught a bug in the fix.
+
+00:04:06.512 --> 00:04:10.350
+A name schema that trims, then requires
+one character, still let
+
+00:04:10.370 --> 00:04:11.720
+a zero-width space through.
+
+00:04:13.817 --> 00:04:16.907
+All three are in React Chaos
+two point one.
+
+00:04:16.927 --> 00:04:21.219
+Install it from npm, read the guides
+at reactchaos.dev, and
+
+00:04:21.239 --> 00:04:23.427
+run any of the three examples yourself.

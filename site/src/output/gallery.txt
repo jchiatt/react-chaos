@@ -1,0 +1,72 @@
+Disaster gallery, seed "kiln-ui": 7 cases × 12 conditions. 41 clean, 26 broken, 0 unreached, 17 n/a. 20 findings. NOT OK
+
+case \ condition  base  long-text  unbreakable  pseudo  emoji  rtl  empty  null-data  huge-data  img-404  narrow  font-200
+button            ✓     ✗1         ✗1           ✓       ✓      ✓    —      —          —          —        ✗1      ✗1
+badge             ✗1    ✗          ✗            ✗       ✗      ✓    ✓      —          —          —        ✗       ✗
+avatar            ✓     ✓          ✓            ✓       ✓      ✓    ✗1     —          —          ✗1       ✓       ✓
+user-card         ✓     ✗1         ✗1           ✓       ✓      ✓    ✓      —          —          —        ✗1      ✗1
+toast             ✓     ✗1         ✗1           ✗1      ✗1     ✓    ✓      —          —          —        ✓       ✓
+breadcrumbs       ✓     ✓          ✓            ✓       ✓      ✓    ✗1     ✓          ✓          —        ✓       ✓
+members-table     ✓     ✗1         ✗1           ✓       ✓      ✓    ✓      ✓          ✓          —        ✗1      ✗1
+
+✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable
+
+✗ button × long-text: clipped button.kiln-button.kiln-button--primary: text needs 432×40, has 128×40
+    children = "Enregistrer les modifications et revenir au tableau de bord"
+    replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=long-text
+✗ button × unbreakable: clipped button.kiln-button.kiln-button--primary: text needs 466×40, has 128×40
+    children = "maximiliana.wolfeschlegelsteinhausen@kiln-ceramics.example"
+    replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=unbreakable
+✗ button × narrow: escapes-container button.kiln-button.kiln-button--primary: pokes 8px out of the 120px container
+    children = "Save draft"
+    replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=narrow
+✗ button × font-200: clipped button.kiln-button.kiln-button--primary: text needs 199×40, has 128×40
+    children = "Save draft"
+    replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=font-200
+✗ badge × base: axe span.kiln-badge.is-buggy: color-contrast: Elements must meet minimum color contrast ratio thresholds
+    replay ?gallery-seed=kiln-ui&gallery-case=badge&gallery-condition=base
+✗ avatar × empty: broken-image img.kiln-avatar: the image has no source and nothing replaced it
+    name = "", src = "(none)"
+    replay ?gallery-seed=kiln-ui&gallery-case=avatar&gallery-condition=empty
+✗ avatar × img-404: broken-image img.kiln-avatar: the image failed to load and nothing replaced it (the browser shows its alt “Ann Lee”)
+    name = "Ann Lee", src = "data:image/png;base64,cmVhY3QtY2hhb3M="
+    replay ?gallery-seed=kiln-ui&gallery-case=avatar&gallery-condition=img-404
+✗ user-card × long-text: truncated div.kiln-usercard__name: “Guardar alterações e voltar…” is cut short, and no title, aria-label or description has the full text
+    name = "Guardar alterações e voltar à página inicial", email = "Enregistrer les modifications et revenir au tableau de bord", role = "Guardar alterações e voltar à página inicial"
+    replay ?gallery-seed=kiln-ui&gallery-case=user-card&gallery-condition=long-text
+✗ user-card × unbreakable: truncated div.kiln-usercard__name: “maximiliana.wolfeschlegelst…” is cut short, and no title, aria-label or description has the full text
+    name = "maximiliana.wolfeschlegelsteinhausen@kiln-ceramics.example", email = "Rechtsschutzversicherungsgesellschaftenvorstandsvorsitzender", role = "a3f9c2e1b7d4058f6e2a9c1b3d5f7e9a0c2e4f6a8b1d3f5e7a9c0b2d4f6…"
+    replay ?gallery-seed=kiln-ui&gallery-case=user-card&gallery-condition=unbreakable
+✗ user-card × narrow: truncated div.kiln-usercard__name: “Ann Lee” is cut short, and no title, aria-label or description has the full text
+    name = "Ann Lee", email = "ann@kiln.example", role = "Admin"
+    replay ?gallery-seed=kiln-ui&gallery-case=user-card&gallery-condition=narrow
+✗ user-card × font-200: truncated div.kiln-usercard__name: “Ann Lee” is cut short, and no title, aria-label or description has the full text
+    name = "Ann Lee", email = "ann@kiln.example", role = "Admin"
+    replay ?gallery-seed=kiln-ui&gallery-case=user-card&gallery-condition=font-200
+✗ toast × long-text: overlap button.kiln-toast__action: “Guardar alterações e voltar…” is drawn over “Unfortunately we could not …”
+    message = "Unfortunately we could not process your payment because the…", action = "Guardar alterações e voltar à página inicial"
+    replay ?gallery-seed=kiln-ui&gallery-case=toast&gallery-condition=long-text
+✗ toast × unbreakable: overlap button.kiln-toast__action: “Rechtsschutzversicherungsge…” is drawn over “maximiliana.wolfeschlegelst…”
+    message = "maximiliana.wolfeschlegelsteinhausen@kiln-ceramics.example", action = "Rechtsschutzversicherungsgesellschaftenvorstandsvorsitzender"
+    replay ?gallery-seed=kiln-ui&gallery-case=toast&gallery-condition=unbreakable
+✗ toast × pseudo: overlap button.kiln-toast__action: “[ŬŬƞḓǿǿ]” is drawn over “[Ḿǿǿṽḗḗḓ “Ŧīīḓȧȧŀ Ḿŭŭɠ” ŧǿǿ…”
+    message = "[Ḿǿǿṽḗḗḓ “Ŧīīḓȧȧŀ Ḿŭŭɠ” ŧǿǿ ẏǿǿŭŭř ƀȧȧɠ.]", action = "[ŬŬƞḓǿǿ]"
+    replay ?gallery-seed=kiln-ui&gallery-case=toast&gallery-condition=pseudo
+✗ toast × emoji: overlap button.kiln-toast__action: “👩🏽‍💻 Undo 🇯🇵” is drawn over “👩🏽‍💻 Moved “Tidal Mug” to y…”
+    message = "👩🏽‍💻 Moved “Tidal Mug” to your bag. 👨‍👩‍👧‍👦", action = "👩🏽‍💻 Undo 🇯🇵"
+    replay ?gallery-seed=kiln-ui&gallery-case=toast&gallery-condition=emoji
+✗ breadcrumbs × empty: crash :scope: rendering threw: TypeError: Cannot read properties of undefined (reading 'label')
+    items = "0 rows"
+    replay ?gallery-seed=kiln-ui&gallery-case=breadcrumbs&gallery-condition=empty
+✗ members-table × long-text: escapes-container table.kiln-table.is-buggy: pokes 488px out of the 520px container
+    caption = "Maximiliana Wolfeschlegelsteinhausenbergerdorff", rows = "3 rows"
+    replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=long-text
+✗ members-table × unbreakable: escapes-container table.kiln-table.is-buggy: pokes 811px out of the 520px container
+    caption = "Rechtsschutzversicherungsgesellschaftenvorstandsvorsitzender", rows = "3 rows"
+    replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=unbreakable
+✗ members-table × narrow: escapes-container table.kiln-table.is-buggy: pokes 14px out of the 260px container
+    caption = "Studio members", rows = "3 rows"
+    replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=narrow
+✗ members-table × font-200: escapes-container table.kiln-table.is-buggy: pokes 30px out of the 520px container
+    caption = "Studio members", rows = "3 rows"
+    replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=font-200

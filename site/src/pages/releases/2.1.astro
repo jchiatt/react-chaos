@@ -1,0 +1,104 @@
+---
+import Install from '../../components/Install.astro';
+import Output from '../../components/Output.astro';
+import Tour from '../../components/Tour.astro';
+import Page from '../../layouts/Page.astro';
+import '../../styles/article.css';
+---
+
+<Page
+  title="React Chaos 2.1 tells you what broke"
+  description="Three new tools: what one crash takes down, which layouts break on real content, and where a form disagrees with its schema."
+>
+  <div class="article">
+    <h1>2.1 tells you what broke</h1>
+    <p class="lead">
+      React Chaos 2.0 could break a component on purpose. What broke with it, you had to see for
+      yourself, one seed at a time. 2.1 adds three tools that look for you, and each one fails a test
+      when it finds something.
+    </p>
+    <Tour />
+
+    <h2>One crash, and everything it takes with it</h2>
+    <div class="prose">
+      <p>
+        Mark the parts of a page that matter. <code>runBlastRadius</code> crashes each part in turn and
+        reports which others went down, and which stood on their own when they should not have. This is a
+        shop where the recommendations share a boundary with the shopping bag:
+      </p>
+    </div>
+    <Output file="storefront.txt" label="Blast radius of the storefront" />
+    <div class="prose">
+      <p>
+        It runs in the tests you have, in jsdom. <a href="/docs/blast-radius">The guide</a> starts with a
+        test you can copy, and <a href="/examples/storefront">the shop is live</a>.
+      </p>
+    </div>
+
+    <h2>Layouts that break on real content</h2>
+    <div class="prose">
+      <p>
+        <code>runGallery</code> renders each component in a real browser with long labels, right-to-left text,
+        emoji, missing data, 500 rows, broken images, a narrow column and text at twice the size. It finds text
+        that is cut off, overlaps and crashes. No screenshot has to be approved first, so it also finds what has
+        been broken since the day it shipped.
+      </p>
+    </div>
+    <Output file="gallery.txt" to="✗ button × long-text" label="Disaster Gallery of the design system" />
+    <div class="prose">
+      <p>
+        It reads your Storybook stories too. <a href="/docs/disaster-gallery">Read the guide</a>, or <a
+          href="/examples/design-system">open the gallery</a
+        >.
+      </p>
+    </div>
+
+    <h2>Forms that disagree with their schema</h2>
+    <div class="prose">
+      <p>
+        <code>fuzzForm</code> types about 85 awkward things into your real form and compares three answers: what
+        the schema says, what the form shows, and what it sends. It works with Zod, Valibot, ArkType and any other
+        Standard Schema.
+      </p>
+    </div>
+    <Output
+      file="signup.txt"
+      from="✗ tip: the number input"
+      to="✗ tip: the schema accepts"
+      label="What form fuzz says about the tip"
+    />
+    <div class="prose">
+      <p>
+        It needs Vitest Browser Mode. <a href="/docs/form-fuzz">Read the guide</a>, or <a
+          href="/examples/signup">watch it type</a
+        >.
+      </p>
+    </div>
+
+    <h2>How to upgrade</h2>
+    <Install command="npm install --save-dev react-chaos@latest" />
+    <div class="prose">
+      <p>
+        Nothing in your code has to change: everything 2.0 accepted works as it did. Each new tool has an
+        import of its own, so your app’s bundle does not carry it. The smaller changes are in <a
+          href="/releases#v2.1.0">the release notes</a
+        >.
+      </p>
+      <p>
+        Coming from 0.1 or 1.0? The API is new since 2.0: <a href="/docs/migrating">here is what to change</a>.
+      </p>
+    </div>
+
+    <h2>Who helped</h2>
+    <div class="prose">
+      <p>
+        The question all of this answers is Brandon Dail’s, from <a
+          href="https://www.brandondail.com/posts/fault-tolerance-react">Fault Tolerance</a
+        >: “If this component crashes, should its siblings also crash?”
+      </p>
+      <p>
+        Found something? <a href="https://github.com/jchiatt/react-chaos/issues">Open an issue</a>.
+      </p>
+    </div>
+  </div>
+</Page>

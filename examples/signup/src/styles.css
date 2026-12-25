@@ -643,6 +643,20 @@ code {
   color: #d8cfc5;
 }
 
+.case th button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: inherit;
+}
+
+.case th button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .case-field {
   color: #fff;
   font-weight: 600;

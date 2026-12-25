@@ -1,0 +1,19 @@
+---
+const { command = 'npm install --save-dev react-chaos' } = Astro.props;
+---
+
+<div class="install">
+  <code>{command}</code>
+  <button type="button" class="button button-small" data-copy={command} hidden>Copy</button>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(button.dataset.copy!);
+      button.textContent = 'Copied';
+      setTimeout(() => (button.textContent = 'Copy'), 2000);
+    });
+  }
+</script>

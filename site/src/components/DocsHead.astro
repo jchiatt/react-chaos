@@ -1,0 +1,13 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import display from '../fonts/recursive-display.woff2?url';
+import sans from '../fonts/recursive-sans.woff2?url';
+
+const image = new URL('/share.png', Astro.site).href;
+---
+
+<Default />
+<meta property="og:image" content={image} />
+<link rel="alternate" type="application/rss+xml" title="React Chaos releases" href="/releases/rss.xml" />
+<link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={display} as="font" type="font/woff2" crossorigin />

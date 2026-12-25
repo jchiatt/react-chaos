@@ -1,0 +1,45 @@
+---
+import '../styles/tokens.css';
+import '../styles/site.css';
+import sans from '../fonts/recursive-sans.woff2?url';
+import display from '../fonts/recursive-display.woff2?url';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import ThemeProvider from '../components/ThemeProvider.astro';
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const address = new URL(Astro.url.pathname.replace(/\/$/, ''), Astro.site).href;
+const image = new URL('/share.png', Astro.site).href;
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={address} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" type="application/rss+xml" title="React Chaos releases" href="/releases/rss.xml" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={address} />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content={image} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
+    <ThemeProvider />
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top"><SiteHeader /></header>
+    <main id="main" tabindex="-1"><slot /></main>
+    <footer class="end"><SiteFooter /></footer>
+  </body>
+</html>

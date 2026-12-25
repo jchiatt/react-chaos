@@ -1,0 +1,62 @@
+---
+import Logo from './Logo.astro';
+import SiteLinks from './SiteLinks.astro';
+import ThemeToggle from './ThemeToggle.astro';
+
+interface Props {
+  /** On a phone the guides keep the links in their menu. */
+  inMenu?: boolean;
+}
+const { inMenu = false } = Astro.props;
+---
+
+<div class:list={['site-header', { 'is-in-menu': inMenu }]}>
+  <a class="brand" href="/">
+    <Logo /> <span>React Chaos</span>
+  </a>
+  <slot />
+  <SiteLinks />
+  <ThemeToggle />
+</div>
+
+<style>
+  .site-header {
+    display: flex;
+    align-items: center;
+    gap: clamp(0.5rem, 2vw, 1.5rem);
+    height: 100%;
+    font: 500 1rem/1 var(--sans);
+    color: var(--ink);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-inline-end: auto;
+    font: 900 1.25rem/1 var(--display);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    color: inherit;
+    text-decoration: none;
+  }
+  @media (max-width: 30rem) {
+    .brand span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  @media (max-width: 49.99rem) {
+    .is-in-menu > :global(:is(nav, .theme-toggle)) {
+      display: none;
+    }
+    .is-in-menu .brand span {
+      position: static;
+      width: auto;
+      height: auto;
+      clip-path: none;
+    }
+  }
+</style>

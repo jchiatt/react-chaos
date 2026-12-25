@@ -1,0 +1,39 @@
+---
+title: Where boundaries should go
+description: One error boundary at the top is too few and one around everything is too many. How to choose, and how to check the choice.
+---
+
+import Sample from '../../../components/Sample.astro';
+
+React can catch a crash wherever you put an error boundary. It cannot tell you where that should be. Brandon Dail put the question in [Fault Tolerance](https://www.brandondail.com/posts/fault-tolerance-react), the post this library came from:
+
+> If this component crashes, should its siblings also crash?
+
+**One boundary at the top is too few.** One broken widget blanks the whole page.
+
+**One around every component is too many.** His example is a checkout whose card field crashed while the Pay button stayed on the screen. Half a form is worse than none.
+
+Put them around features: the parts that live or die together. You can move them yourself on [the front page](/) and watch what the same crash does.
+
+## An example
+
+The recommendations can go without anyone minding. The card field and the Pay button need each other, so they share a boundary:
+
+<Sample file="error-boundaries/shop.tsx" region="shop" title="shop.tsx" />
+
+`/?chaos=qa-1` may now crash the recommendations, the card field, both or neither. If the card field goes, the Pay button goes with it.
+
+A fallback says only what it knows. This one cannot tell whether a payment went through before the crash, so it does not say that nobody was charged.
+
+## Check your own page
+
+1. Write down what should survive what. "If the recommendations fail, checkout still works. The card field and the Pay button fail together."
+2. Wrap each part in `<Chaos id>` and [turn chaos on](/docs/turning-chaos-on) with a seed.
+3. Try seeds until each part has crashed once, and compare what is left with your list. Each wrong answer is a boundary to add, move or remove.
+4. Keep the seed of any surprise. Its link replays it while you fix it.
+
+Steps 3 and 4 are what a machine is for. The [blast radius](/docs/blast-radius) crashes every part in turn, in a test, and fails when the page does not match what you wrote down.
+
+## What a boundary does not catch
+
+React's error boundaries catch what is thrown while rendering. An error in a click handler, an effect that runs later or a rejected promise goes past them, and React Chaos does not inject those. A [boundary's documentation](https://github.com/bvaughn/react-error-boundary) says how to send such an error to it yourself.

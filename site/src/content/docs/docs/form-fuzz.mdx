@@ -1,0 +1,122 @@
+---
+title: Form fuzz
+description: Type awkward input into your real form in a real browser, and find where the form, its schema and what it sends disagree.
+---
+
+import { Mark } from '../../../components/Mark';
+import Output from '../../../components/Output.astro';
+import Sample from '../../../components/Sample.astro';
+
+Someone types `1,5` as a tip, the way much of Europe writes one and a half. Chromium turns it into `15` before your schema sees it. The schema accepts 15, the form says nothing, and 15 is sent.
+
+A form makes three promises about every value. The schema accepts it or refuses it. The form shows the same answer. What it sends is what the schema made of it. `fuzzForm` types about 85 awkward values into your real form, one field at a time, and compares the three.
+
+```sh
+npm install --save-dev react-chaos vitest @vitest/browser-playwright vitest-browser-react playwright
+npx playwright install chromium firefox
+```
+
+<Sample file="form-fuzz/vitest.config.ts" title="vitest.config.ts" />
+
+Copy this test and run it with `npx vitest run`. The form in it has a mistake. It uses Zod (`npm install zod`), and any [Standard Schema](https://standardschema.dev) works, such as Valibot or ArkType.
+
+<Sample file="form-fuzz/tip.test.tsx" title="tip.test.tsx" />
+
+It fails. In Chromium it prints this:
+
+<Output file="samples/tip.txt" label="Form fuzz of the tip form" />
+
+Those are two bugs. The number input rewrites what it cannot read, and an empty field is sent as 0. In Firefox the first one shows another way: `1,5` leaves the field empty, so 0 is sent. Take the text as the person typed it, and let the schema read it:
+
+<Sample file="form-fuzz/tip-fixed.test.tsx" region="input" />
+
+<Sample file="form-fuzz/tip-fixed.test.tsx" region="schema" />
+
+Now the test passes.
+
+## Fuzz your own form
+
+- **`schema`** is the schema your server trusts.
+- **`valid`** has a good value for every field, as a person types it. Each case starts there and changes one field, so a finding is about that field.
+- **`sent`** returns the last thing the form sent. Record it in your submit handler, as the test above does.
+- **`reset`** puts the form back before each case. A new `key` does it.
+
+:::caution[Do not run this against a live service]
+The browser's own submission of the form is held back while a run is going, so the page does not go anywhere. What your code does on submit still happens, for every case: a request from your handler, and a React or Next.js server action, are really sent. Give the form a handler that only records.
+:::
+
+The test has two minutes, because Vitest stops a browser test after 15 seconds. Expect about 5 seconds for each field in each browser.
+
+## Read the report
+
+Each ✗ is one cause: the bug to fix. Below it is one case that shows it, and `also` lists the others. The line about a case reads from left to right:
+
+- `type "1,5" → "15"` is what was typed, and what the field held.
+- `schema ✓ 15` is what the schema made of that.
+- `form sent 15` is what the form did.
+
+`only: ['tip/locale-comma']` runs one case again. The report ends with such a line for every cause.
+
+[This signup form](/examples/signup) has four bugs planted in it. Its report has seven causes, and this is one:
+
+<Output
+  file="signup.txt"
+  from="✗ email: its error is not announced"
+  to="✗ name: maxlength=20 splits"
+  label="One cause in the signup form"
+/>
+
+## What it finds
+
+| Kind                 | Means                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `silent-rewrite`     | The browser changed the input, it matters to the schema, and the form said nothing.                           |
+| `ui-accepts-invalid` | The schema refuses the value, and the form sent it.                                                           |
+| `ui-rejects-valid`   | The schema accepts the value, and the form refused it or marked it invalid.                                   |
+| `unannounced-error`  | The form refused, and a screen reader would not hear why.                                                     |
+| `payload-mismatch`   | What was sent differs from what the schema made.                                                              |
+| `crash`              | The form threw, or an error boundary took its place.                                                          |
+| `suspect-accept`     | The schema accepted something that is almost always a mistake, such as `""` as 0, or a `javascript:` address. |
+
+Some rewrites keep the meaning and are not findings, such as an email field that trims spaces. If the schema is right to accept a suspect, say so: `allow: { website: ['scheme-data'] }`.
+
+A field it cannot drive is `unreached`, and the report is not `ok` until you put the field in `ignore`.
+
+## Options
+
+| Option    | Meaning                                                                                 |
+| --------- | --------------------------------------------------------------------------------------- |
+| `seed`    | Required. Any string. It sets the order of the cases.                                   |
+| `schema`  | Required. A Standard Schema for an object.                                              |
+| `driver`  | Required. `vitestDriver(commands)` in a test, or `pageDriver()` in your app.            |
+| `form`    | Required. The `<form>`, or a function that returns it when `reset` replaces it.         |
+| `valid`   | Required. A valid value for every field, as a person types it.                          |
+| `sent`    | Required. Returns the last thing sent. A new submission has to return a new object.     |
+| `reset`   | Puts the form back to its first render before each case.                                |
+| `budget`  | Runs at most this many cases, chosen by the seed.                                       |
+| `only`    | Runs only these cases.                                                                  |
+| `ignore`  | Fields to leave alone.                                                                  |
+| `payload` | `'parsed'` by default: the form sends what the schema made. `'raw'`: it sends the text. |
+| `fields`  | CSS selectors for fields whose input has no matching `name`.                            |
+| `allow`   | Suspects to accept, for each field.                                                     |
+| `input`   | Turns the form's text into what the schema takes, if the form converts it first.        |
+| `submit`  | A selector for the submit button. By default the form's first.                          |
+| `settle`  | Your own wait after each action. By default two animation frames.                       |
+| `shrink`  | `false`, or the most reruns for finding a shorter input. Default 32.                    |
+| `onCase`  | Called with each case as it finishes.                                                   |
+
+## Why not `userEvent`
+
+Vitest's `userEvent.type` types an emoji as two broken halves in Chromium, and reads `{` and `[` as the names of keys. `formFuzzCommands` drive Playwright's keyboard instead, so the form gets what a person's keyboard gives it.
+
+`pageDriver()` runs inside a page, for a demo or to replay a case. It sends no key events, so a field that filters keys behaves differently. Use `vitestDriver` in tests.
+
+## What it cannot do
+
+- **Flat forms only.** It matches fields to inputs by `name`: text, search, email, URL, telephone, password, number and date inputs, and text areas. Nested fields, lists, selects, checkboxes and forms in several steps are not covered.
+- **It does not test your server.** It compares the form with a schema in the browser.
+- **It does not paste.** It inserts text at once, but an `onPaste` handler does not hear it.
+- **It does not run in jsdom or happy-dom**, which do not rewrite input the way browsers do.
+- **Browsers differ.** The report names the one it ran in. Use more than one.
+- **Some schemas say nothing about their limits**, such as those of Zod 3 or plain Valibot. The fuzzer still runs, without lengths and ranges to aim at, and its `notes` say so.
+- **A form inside a `<dialog>`, sent with `method="dialog"`, does not close it during a run.**

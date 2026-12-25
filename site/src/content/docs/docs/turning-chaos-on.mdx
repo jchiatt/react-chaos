@@ -1,0 +1,60 @@
+---
+title: Turning chaos on
+description: Switch chaos on from a link for one visit, replay a failure from its seed, and use it with Next.js without breaking the build.
+---
+
+import Sample from '../../../components/Sample.astro';
+
+You want to see your fallbacks in the running app, and nobody else should. Read the switch from the address:
+
+<Sample file="turning-on/main.tsx" region="switch" title="main.tsx" />
+
+Your app is as it was at `/`. At `/?chaos=qa-1` the parts you marked with `<Chaos>`, `withChaos` or `useChaos` may crash. Change `qa-1` to anything else and other parts crash.
+
+To keep chaos on from page to page, run `localStorage.setItem('chaos', 'qa-1')` in the browser's console. `localStorage.removeItem('chaos')` turns it off. The address wins over it.
+
+:::caution
+Anyone with the link can turn chaos on wherever you call `readChaosSeedFromLocation()`. Do it in preview and staging builds. The library never reads the address by itself.
+:::
+
+## The seed decides
+
+Whether a part fails depends on three things and nothing else: the seed, the part's `id`, and its probability. You can ask:
+
+<Sample file="turning-on/should-fail.test.ts" region="should-fail" />
+
+- **The same seed breaks the same parts**, on every render, every reload and every machine. Send the link, and your colleague sees what you see.
+- **A new seed rolls again.** So does a reload, if you turn chaos on without a seed.
+- **A re-render does not roll again.** A part that rendered will not crash later because something unrelated changed.
+
+Every instance of a component shares one decision: if `Card` fails, every `Card` fails, as with a real bug in `Card`. To vary it, give each its own `id`, such as ``id={`card-${item.id}`}``.
+
+Always give an `id` if chaos will run in a production build. Without one, `withChaos` uses the component's name, and minifiers change those.
+
+## Break one part and nothing else
+
+`faults` fails exactly the ids you name, whatever their probability. This reads them from a link too, so `/?chaos-fault=card-input` breaks the card field alone:
+
+<Sample file="turning-on/faults.tsx" region="faults" title="main.tsx" />
+
+Every row of a [blast radius](/docs/blast-radius) ends in such a link.
+
+## With Next.js
+
+Error boundaries do not run on the server. With `enabled` always on in a layout, the first part that fails stops `next build`. Read the switch from the address in a client file instead:
+
+<Sample file="turning-on/chaos.tsx" title="app/chaos.tsx" />
+
+<Sample file="turning-on/layout.tsx" title="app/layout.tsx" />
+
+The build and the server always render the page without chaos. In the browser, `/` stays as it is and `/?chaos=qa-1` breaks its parts as the page loads.
+
+The address is read once, when the page loads. Following a link inside the app turns chaos neither on nor off, so open the address or reload.
+
+This was checked with Next.js 16.5 and the App Router, in `next dev` and in a production build. If you render on a server in another way, pass a `seed` so that server and browser agree, and remember that a part that fails there is not caught.
+
+## Tell chaos from a real bug
+
+What a part throws is a `ChaosError`, with the `seed` and the `id` on it. Your error reporting can leave it out, or print the link that replays it:
+
+<Sample file="turning-on/report.ts" title="report.ts" />

@@ -1,0 +1,13 @@
+fuzzForm tip · chromium 159 · playwright driver · 21 cases · 13 passed · 8 findings from 2 causes · NOT OK
+
+✗ tip: the number input rewrites what it cannot read (silent-rewrite, 6 cases)
+    tip/locale-comma  type "1,5" → "15"  schema ✓ 15  form sent 15
+      the number input turned "1,5" into "15": as typed it is refused by the schema, as held it parses as 15, and the form said nothing
+    also: tip/overflow, tip/infinity, tip/nan, tip/arabic-digits, tip/hex
+
+✗ tip: the schema accepts a blank input as a number (suspect-accept, 2 cases)
+    tip/empty-number  type ""  schema ✓ 0  form sent 0
+      the schema accepts a blank input as a number: "" parses as 0
+    also: tip/blank-number
+
+replay: fuzzForm({ ..., only: ["tip/locale-comma","tip/empty-number"] })

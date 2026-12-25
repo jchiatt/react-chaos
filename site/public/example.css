@@ -1,0 +1,21 @@
+/* The bar that leads from an example back to its guide. */
+.react-chaos-back {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  padding: 0.65rem 1.25rem;
+  background: #cbe2d1;
+  color: #0e2417;
+  font:
+    600 0.9375rem/1.4 system-ui,
+    sans-serif;
+}
+.react-chaos-back a {
+  padding-block: 0.15rem;
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+.react-chaos-back a:focus-visible {
+  outline: 3px solid #0e2417;
+  outline-offset: 2px;
+}

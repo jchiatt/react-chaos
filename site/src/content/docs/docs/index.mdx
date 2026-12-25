@@ -1,0 +1,49 @@
+---
+title: Getting started
+description: Install React Chaos, crash one part of a page in a test, and see whether the rest stands.
+---
+
+import Sample from '../../../components/Sample.astro';
+
+You have an error boundary and have never seen it work. React Chaos makes a part of your app throw while it renders, on purpose, so you can look.
+
+In a project with React, install it with what the test below needs:
+
+```sh
+npm install --save-dev react-chaos react-error-boundary vitest jsdom @testing-library/react
+```
+
+Copy this test and run it with `npx vitest run`:
+
+<Sample file="start/page.test.tsx" title="page.test.tsx" />
+
+It passes: the news crashed, its boundary showed the fallback, and the heading is still there. React logs each error a boundary catches, so you see the `ChaosError` go by in the output too. Take the `ErrorBoundary` away and run it again. Now the crash takes the whole page, and the test fails.
+
+React Chaos works with React 18 and 19, and comes as ESM and CommonJS with TypeScript types. It has no boundary of its own. The examples use [`react-error-boundary`](https://github.com/bvaughn/react-error-boundary), and any other works too.
+
+## Three ways to mark what may fail
+
+All three take [the same options](/docs/api#options) and do nothing until chaos is turned on.
+
+**Around part of a tree:**
+
+<Sample file="start/ways.tsx" region="chaos" />
+
+**Around a component:**
+
+<Sample file="start/ways.tsx" region="with-chaos" />
+
+**Inside your own component:**
+
+<Sample file="start/ways.tsx" region="use-chaos" />
+
+`probability` is the chance of failing, from 0 to 1. Give everything an `id` that stays the same: it is the name you break it by, and the one an error reports.
+
+## Where to go next
+
+- **See it in your running app.** [Turn chaos on](/docs/turning-chaos-on) from a link, for one visit, and let anyone replay the failure you found.
+- **Decide where boundaries belong.** [Where boundaries should go](/docs/error-boundaries) has the question to ask. The [blast radius](/docs/blast-radius) checks the answer for every part of a page.
+- **Check a component library.** The [Disaster Gallery](/docs/disaster-gallery) finds the layouts that real content breaks.
+- **Check a form.** [Form fuzz](/docs/form-fuzz) finds where it disagrees with its schema.
+
+The last three need React Chaos 2.1 or later. `npm ls react-chaos` shows what you have.

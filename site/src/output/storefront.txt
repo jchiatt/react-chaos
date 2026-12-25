@@ -1,0 +1,19 @@
+Blast radius: 3 of 6 faults contained, 3 violated, 0 escaped, 0 unreached. NOT OK
+
+fault \ region   header  avatar  product  reviews  cart  checkout  card  pay  recommendations
+avatar           ●       ○       ●        ●        ●     ●         ●     ●    ●                ✓ contained
+product          ●       ●       ○        ●        ●     ●         ●     ●    ●                ✓ contained
+reviews          ●       ●       ●        ○        ●     ●         ●     ●    ●                ✓ contained
+cart-items       ●       ●       ●        ●        ○     ○         ○     ○    ✗                ✗ violated
+card-input       ●       ●       ●        ●        ●     ●         ○     ✗    ●                ✗ violated
+recommendations  ●       ●       ●        ●        ✗     ○         ○     ○    ○                ✗ violated
+
+● up   ○ down, allowed   ✗ hypothesis broken   · not reached
+
+Violations:
+  ✗ cart-items → recommendations (spread): "recommendations" went down although "cart-items" is outside it.
+    replay: ?chaos-fault=cart-items
+  ✗ card-input → pay (half-alive): "pay" stayed up while "card", which it requires, was down.
+    replay: ?chaos-fault=card-input
+  ✗ recommendations → cart (spread): "cart" went down although "recommendations" is outside it.
+    replay: ?chaos-fault=recommendations

@@ -1,0 +1,56 @@
+---
+/** The matrix of a Disaster Gallery report, from the run that test/examples.browser.test.tsx checks. */
+import report from '../output/gallery.json';
+import { Mark, type MarkKind } from './Mark';
+
+const kinds: Record<string, MarkKind> = { clean: 'up', broken: 'broken', 'n/a': 'unknown' };
+const said: Record<string, string> = {
+  clean: 'clean',
+  broken: 'broken',
+  'n/a': 'does not apply',
+};
+---
+
+<div class="grid-scroll" tabindex="0" role="region" aria-label="Disaster Gallery report">
+  <table class="matrix">
+    <caption class="sr-only">Which component breaks under which condition</caption>
+    <thead>
+      <tr>
+        <td></td>
+        {report.conditions.map((condition) => <th scope="col">{condition}</th>)}
+      </tr>
+    </thead>
+    <tbody>
+      {
+        report.grid.map(({ id, cells }) => (
+          <tr>
+            <th scope="row">{id}</th>
+            {cells.map(({ status }) => (
+              <td>
+                <Mark kind={kinds[status]!} label={said[status]} />
+              </td>
+            ))}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .grid-scroll {
+    position: relative; /* or the words for screen readers inside it widen the page */
+    overflow-x: auto;
+  }
+  .matrix {
+    min-width: 64rem;
+  }
+  .matrix tbody th {
+    padding-inline: 0.75rem;
+    text-align: start;
+    white-space: nowrap;
+  }
+  .matrix tbody td {
+    height: 2.75rem;
+  }
+</style>

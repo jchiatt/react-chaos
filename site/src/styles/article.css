@@ -1,0 +1,69 @@
+.article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 3rem) var(--gutter) 0;
+}
+.article > h2 {
+  margin-top: clamp(2.5rem, 6vw, 4.5rem);
+}
+.lead {
+  font-size: clamp(1.125rem, 1rem + 0.6vw, 1.375rem);
+  line-height: 1.5;
+}
+.article .output {
+  background: var(--paper);
+}
+.article code:not(.output code, .install code) {
+  padding: 0.1em 0.35em;
+  border-radius: 0.25rem;
+  background: var(--paper);
+}
+
+.prose > * {
+  margin: 0;
+  max-width: 68ch;
+}
+.prose > * + * {
+  margin-top: 1rem;
+}
+.prose h3 {
+  margin-top: 2rem;
+  font-size: 1.25rem;
+}
+.prose ul {
+  padding-inline-start: 1.25rem;
+}
+.prose li + li {
+  margin-top: 0.5rem;
+}
+
+.release {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--line);
+}
+.release h2 a {
+  color: inherit;
+  text-decoration-thickness: 3px;
+}
+@media (min-width: 60rem) {
+  .release {
+    grid-template-columns: 11rem minmax(0, 1fr);
+  }
+}
+.article > .release:first-of-type {
+  margin-top: 1.5rem;
+}
+
+.lost .matrix {
+  max-width: 28rem;
+  font-size: 1.0625rem;
+}
+.lost .matrix th {
+  padding: 1rem;
+}

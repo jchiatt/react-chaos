@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatFormFuzz,
   pageDriver,
@@ -6,7 +6,7 @@ import {
   type FormFuzzDriver,
   type FormFuzzReport,
 } from 'react-chaos/forms';
-import { ALL_BUGS, BUGS, type Bug } from './bugs';
+import { ALL_BUGS, BUGS, fixedQuery, type Bug } from './bugs';
 import { fuzzSignup, PLANTED } from './fuzz';
 
 const KIND_LABEL: Record<string, string> = {
@@ -54,16 +54,26 @@ function value(v: unknown): string {
   return JSON.stringify(v) ?? String(v);
 }
 
+/** The address of this page, with a case to type into the form if one is given. */
+function address(fixed: ReadonlySet<Bug>, id?: string): string {
+  const query = fixedQuery(fixed);
+  const added = id && `${query ? '&' : '?'}case=${encodeURIComponent(id)}`;
+  return `${window.location.pathname}${query}${added ?? ''}`;
+}
+
 export function FuzzLab({
   fixed,
   onToggle,
   form,
+  keep,
   reset,
   sent,
 }: {
   fixed: ReadonlySet<Bug>;
   onToggle: (bug: Bug) => void;
   form: () => HTMLFormElement | null;
+  /** Remembers what is typed in the form, and returns how to put it back. */
+  keep: () => (() => void) | undefined;
   reset: () => void;
   sent: () => unknown;
 }) {
@@ -72,6 +82,12 @@ export function FuzzLab({
   const [report, setReport] = useState<FormFuzzReport | null>(null);
   const [running, setRunning] = useState(false);
   const [replaying, setReplaying] = useState<string | null>(null);
+  // What the visitor typed, each as a way to put it back. The fuzzer needs their
+  // form; nothing of theirs is dropped for it, and the last goes back first.
+  const [drafts, setDrafts] = useState<Array<() => void>>([]);
+  // Whether the form holds what the visitor typed, or a case that was replayed.
+  const theirs = useRef(true);
+  const busy = useRef(false);
   const [showPasses, setShowPasses] = useState(false);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -82,6 +98,28 @@ export function FuzzLab({
     setCases([]);
     setReport(null);
   }, [fixed]);
+  useEffect(() => {
+    const inForm = (event: Event) => form()?.contains(event.target as Node);
+    // Changing a replayed case makes it the visitor's own.
+    const edited = (event: Event) => {
+      if (!busy.current && inForm(event)) theirs.current = true;
+    };
+    // While the fuzzer types, nobody else does: it would be gone in a moment.
+    // The in-page driver sends none of these.
+    const hold = (event: Event) => {
+      const leaving = event instanceof KeyboardEvent && event.key === 'Tab';
+      if (busy.current && inForm(event) && !leaving) event.preventDefault();
+    };
+    const hands = ['keydown', 'pointerdown', 'mousedown', 'paste', 'cut'];
+    document.addEventListener('input', edited);
+    for (const kind of [...hands, 'drop'])
+      document.addEventListener(kind, hold, true);
+    return () => {
+      document.removeEventListener('input', edited);
+      for (const kind of [...hands, 'drop'])
+        document.removeEventListener(kind, hold, true);
+    };
+  }, []);
 
   const expected = useMemo(
     () =>
@@ -89,7 +127,31 @@ export function FuzzLab({
     [fixed],
   );
 
+  /** Before the fuzzer types into the form: all that has to go back later. */
+  function withMine() {
+    const mine = theirs.current ? keep() : undefined;
+    return mine ? [...drafts, mine] : drafts;
+  }
+
+  /** Puts the last of these into a new form, and keeps the others. */
+  function putBack(kept: Array<() => void>) {
+    reset();
+    kept.at(-1)?.();
+    setDrafts(kept.slice(0, -1));
+    theirs.current = true;
+    // The case is gone from the form, so it goes from the address.
+    window.history.replaceState(null, '', address(fixed));
+  }
+
+  /** Switches a bug, and takes the visitor's own entries along, not a replayed case. */
+  function toggle(bug: Bug) {
+    if (!theirs.current && drafts.length > 0) putBack(drafts);
+    onToggle(bug);
+  }
+
   async function run() {
+    const kept = withMine();
+    busy.current = true;
     setRunning(true);
     setCases([]);
     setReport(null);
@@ -105,12 +167,18 @@ export function FuzzLab({
       });
       setReport(result);
     } finally {
+      putBack(kept);
+      busy.current = false;
       setRunning(false);
     }
   }
 
-  async function replay(c: FormFuzzCase) {
-    setReplaying(c.id);
+  async function replay(id: string) {
+    // The case stays on the form to be looked at; a button brings theirs back.
+    setDrafts(withMine());
+    busy.current = true;
+    setReplaying(id);
+    window.history.replaceState(null, '', address(fixed, id));
     document
       .querySelector('.panel')
       ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -121,13 +189,23 @@ export function FuzzLab({
         form,
         reset,
         sent,
-        only: [c.id],
+        only: [id],
         shrink: false,
       });
     } finally {
+      theirs.current = false;
+      busy.current = false;
       setReplaying(null);
     }
   }
+
+  // `?case=tip/locale-comma` opens the page with that case typed into the form.
+  const opened = useRef(false);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('case');
+    if (id && !opened.current) void replay(id);
+    opened.current = true;
+  }, []);
 
   const causes = report?.causes ?? [];
   // Once the run is done, list the cases in the order of the causes above them.
@@ -190,14 +268,14 @@ export function FuzzLab({
               >
                 <button
                   aria-pressed={!isFixed}
-                  onClick={() => isFixed && onToggle(bug)}
+                  onClick={() => isFixed && toggle(bug)}
                   disabled={running}
                 >
                   Planted
                 </button>
                 <button
                   aria-pressed={isFixed}
-                  onClick={() => !isFixed && onToggle(bug)}
+                  onClick={() => !isFixed && toggle(bug)}
                   disabled={running}
                 >
                   Fixed
@@ -226,6 +304,19 @@ export function FuzzLab({
             }
           >
             {copied ? 'Copied' : 'Copy as text'}
+          </button>
+        )}
+        {drafts.length > 0 && !running && replaying === null && (
+          <button
+            className="button"
+            onClick={() => {
+              // What is in the form now may be theirs as well: then it waits its turn.
+              const mine = theirs.current ? keep() : undefined;
+              putBack(drafts);
+              if (mine) setDrafts([mine, ...drafts.slice(0, -1)]);
+            }}
+          >
+            Put my entries back
           </button>
         )}
       </div>
@@ -270,7 +361,7 @@ export function FuzzLab({
                   }
                   title={`Type ${example.id} into the form`}
                   onClick={() =>
-                    !running && replaying === null && replay(example)
+                    !running && replaying === null && replay(example.id)
                   }
                 >
                   <span className={`kind kind-${cause.kind}`}>
@@ -320,7 +411,9 @@ export function FuzzLab({
                     key={c.id}
                     c={c}
                     active={replaying === c.id}
-                    onClick={() => !running && replaying === null && replay(c)}
+                    onClick={() =>
+                      !running && replaying === null && replay(c.id)
+                    }
                   />
                 ))}
               </tbody>
@@ -360,7 +453,10 @@ function CaseRow({
         title={finding ? finding.message : c.about}
       >
         <th scope="row">
-          <span className="case-field">{c.field}</span>/{c.tag}
+          {/* Its click is the row's. */}
+          <button type="button">
+            <span className="case-field">{c.field}</span>/{c.tag}
+          </button>
         </th>
         <td className={rewritten ? 'cell rewrite' : 'cell'}>
           <code>{quote(c.input)}</code>

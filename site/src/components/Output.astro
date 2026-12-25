@@ -1,0 +1,39 @@
+---
+/** What a tool printed, word for word. */
+import { output } from './sources';
+
+interface Props {
+  file: string;
+  label: string;
+  from?: string;
+  to?: string;
+}
+const { file, label, from, to } = Astro.props;
+const lines = output(file, from, to).split('\n');
+---
+
+<pre class="output not-content" tabindex="0" role="region" aria-label={label}><code>{
+  lines.map((line, i) => (
+    <Fragment>{i > 0 && '\n'}{line.split('✗').map((part, j) => <Fragment>{j > 0 && <b>✗</b>}{part}</Fragment>)}</Fragment>
+  ))
+}</code></pre>
+
+<style is:global>
+  .output {
+    margin: 0;
+    padding: 1rem 1.25rem;
+    overflow-x: auto;
+    border-radius: 0.5rem;
+    background: var(--band);
+    color: var(--ink);
+    font: 400 0.8125rem/1.6 var(--mono);
+    tab-size: 2;
+  }
+  .output code {
+    font: inherit;
+  }
+  .output b {
+    color: var(--alarm);
+    font-weight: 700;
+  }
+</style>

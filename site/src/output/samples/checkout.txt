@@ -1,0 +1,10 @@
+Blast radius: 0 of 1 faults contained, 1 violated, 0 escaped, 0 unreached. NOT OK
+
+fault \ region  card  pay
+card-input      ○     ✗    ✗ violated
+
+● up   ○ down, allowed   ✗ hypothesis broken   · not reached
+
+Violations:
+  ✗ card-input → pay (half-alive): "pay" stayed up while "card", which it requires, was down.
+    replay: ?chaos-fault=card-input
