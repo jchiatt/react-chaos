@@ -9,3 +9,7 @@ demo/dist
 examples/*/dist
 __screenshots__
 .vitest-attachments
+site/dist
+site/.astro
+.vercel
+site/public/video/*.mp4

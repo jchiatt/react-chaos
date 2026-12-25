@@ -1,0 +1,160 @@
+// Every page of the built site, as a visitor's browser gets it.
+import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import type { AxeResults } from 'axe-core';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { open, site, start, stop } from './serve';
+
+const paths = readdirSync('dist', { recursive: true, encoding: 'utf8' })
+  .filter((file) => file.endsWith('.html') && !file.startsWith('pagefind'))
+  .map((file) => `/${file}`.replace(/(\/index)?\.html$/, '') || '/')
+  .sort();
+const own = paths.filter((path) => !path.startsWith('/examples'));
+const axe = readFileSync(
+  createRequire(import.meta.url).resolve('axe-core/axe.min.js'),
+  'utf8',
+);
+
+beforeAll(start);
+afterAll(stop);
+
+test('nothing is missing', () => {
+  expect(paths).toEqual([
+    '/',
+    '/404',
+    '/docs',
+    '/docs/api',
+    '/docs/blast-radius',
+    '/docs/disaster-gallery',
+    '/docs/error-boundaries',
+    '/docs/form-fuzz',
+    '/docs/migrating',
+    '/docs/turning-chaos-on',
+    '/examples/design-system',
+    '/examples/signup',
+    '/examples/storefront',
+    '/releases',
+    '/releases/2.1',
+  ]);
+});
+
+describe.each(own)('%s', (path) => {
+  test.each([
+    { colorScheme: 'light', width: 1280 },
+    { colorScheme: 'dark', width: 1280 },
+    { colorScheme: 'light', width: 360 },
+    { colorScheme: 'dark', width: 360 },
+  ] as const)(
+    '$colorScheme at $width px: axe, width, errors',
+    async ({ colorScheme, width }) => {
+      const { page, wrong, close } = await open(path, {
+        colorScheme,
+        viewport: { width, height: 800 },
+        reducedMotion: 'reduce',
+      });
+      await page.waitForLoadState('networkidle');
+      expect(wrong).toEqual([]);
+      const spill = await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      );
+      expect(spill, 'pixels wider than the window').toBeLessThanOrEqual(0);
+      await page.evaluate(axe);
+      const { violations } = await page.evaluate(() =>
+        (
+          window as unknown as {
+            axe: { run(where: Document, how: object): Promise<AxeResults> };
+          }
+        ).axe.run(document, {
+          runOnly: [
+            'wcag2a',
+            'wcag2aa',
+            'wcag21a',
+            'wcag21aa',
+            'wcag22aa',
+            'best-practice',
+          ],
+        }),
+      );
+      expect(
+        violations.map(
+          ({ id, nodes }) =>
+            `${id}: ${nodes.map(({ target, failureSummary }) => `${target} ${failureSummary}`).join('\n')}`,
+        ),
+      ).toEqual([]);
+      await close();
+    },
+  );
+
+  test('says what it is, and leads nowhere dead', async () => {
+    const { page, status, headers, close } = await open(path);
+    expect(status).toBe(path === '/404' ? 200 : 200);
+    expect(headers['content-security-policy']).toContain('frame-ancestors');
+    expect(await page.locator('h1').count()).toBe(1);
+    expect(await page.title()).toMatch(/React Chaos/);
+    const description = await page
+      .locator('meta[name=description]')
+      .getAttribute('content');
+    expect(description!.length).toBeGreaterThan(20);
+    expect(await page.locator('link[rel=canonical]').getAttribute('href')).toBe(
+      `https://reactchaos.dev${path === '/' ? '/' : path}`,
+    );
+    const links = await page
+      .locator('a[href]')
+      .evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href));
+    const dead: string[] = [];
+    for (const link of new Set(links)) {
+      if (!link.startsWith(site)) continue;
+      const { pathname, hash } = new URL(link);
+      const answer = await fetch(site + pathname, { redirect: 'manual' });
+      const text = await answer.text();
+      if (answer.status !== 200) dead.push(`${answer.status} ${link}`);
+      else if (
+        hash &&
+        !text.includes(`id="${decodeURIComponent(hash.slice(1))}"`)
+      )
+        dead.push(`no ${hash} in ${link}`);
+    }
+    expect(dead).toEqual([]);
+    await close();
+  });
+
+  test('reads without JavaScript', async () => {
+    const { page, close } = await open(path, { javaScriptEnabled: false });
+    const words = await page.locator('main').innerText();
+    expect(words.length).toBeGreaterThan(150);
+    await close();
+  });
+});
+
+test('titles and descriptions are each page’s own', async () => {
+  const heads = await Promise.all(
+    own.map(async (path) => {
+      const html = await (await fetch(site + path)).text();
+      return [
+        /<title>(.*?)<\/title>/.exec(html)![1],
+        /<meta name="description" content="(.*?)"/.exec(html)![1],
+      ];
+    }),
+  );
+  expect(new Set(heads.map(([title]) => title)).size).toBe(own.length);
+  expect(new Set(heads.map(([, about]) => about)).size).toBe(own.length);
+});
+
+test('an address that is not here', async () => {
+  const { page, status, close } = await open('/no/such/page');
+  expect(status).toBe(404);
+  expect(await page.locator('h1').innerText()).toMatch(/nobody broke it/);
+  await page.getByRole('link', { name: 'guides', exact: true }).last().click();
+  await page.waitForURL(/\/docs$/);
+  await close();
+});
+
+test('the feed and the map', async () => {
+  const feed = await (await fetch(`${site}/releases/rss.xml`)).text();
+  expect(feed).toContain('<link>https://reactchaos.dev/releases/2.1</link>');
+  const map = await (await fetch(`${site}/sitemap-0.xml`)).text();
+  const listed = [...map.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, url]) =>
+    url!.replace('https://reactchaos.dev', '').replace(/^$/, '/'),
+  );
+  expect(listed.sort()).toEqual(paths.filter((path) => path !== '/404'));
+});

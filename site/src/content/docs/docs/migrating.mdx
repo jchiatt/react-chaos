@@ -1,0 +1,27 @@
+---
+title: Migrating from 0.1 or 1.0
+description: What changed in React Chaos 2.0, and how to bring code from the 2019 releases along.
+---
+
+import Sample from '../../../components/Sample.astro';
+
+2.0 has a new API. The 2019 releases, 1.0.2 to 1.0.6 and then 0.1.0, share the old one. The 0.1 package on npm [could not be installed at all](https://github.com/jchiatt/react-chaos/issues/10), so few apps should have to change.
+
+A call such as `withChaos(Profile, 3, 'boom')` becomes this:
+
+<Sample file="api/migrating.tsx" region="after" />
+
+| 0.1 and 1.0                                     | Since 2.0                                                                  |
+| ----------------------------------------------- | -------------------------------------------------------------------------- |
+| `import withChaos from 'react-chaos'`           | `import { withChaos } from 'react-chaos'`                                  |
+| `withChaos(C, level, message, runInProduction)` | `withChaos(C, { level, message, enabled })`                                |
+| On in development, off in production            | Off everywhere until `enabled` is set, on a `ChaosProvider` or on the part |
+| `runInProduction: true`                         | `enabled: true`                                                            |
+| A new coin flip on every render                 | One decision for each seed and `id`                                        |
+| Level 10 meant 95%                              | Level 10 means 100%, and each level is exactly `level / 10`                |
+| Throws `Error`                                  | Throws `ChaosError`, with `seed`, `id` and `probability`                   |
+| Level 5 by default                              | Probability 0.5 by default, or the provider's                              |
+
+React 18 or 19 is needed.
+
+From 2.0 to 2.1 nothing in your code has to change.

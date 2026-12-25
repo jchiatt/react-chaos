@@ -1,0 +1,54 @@
+---
+import { getCollection, render } from 'astro:content';
+import { announced } from '../../data/releases';
+import { hasVideo } from '../../data/video';
+import Page from '../../layouts/Page.astro';
+import '../../styles/article.css';
+
+const entries = (await getCollection('releases')).sort((a, b) => a.data.order - b.data.order);
+const releases = await Promise.all(
+  entries.map(async (entry) => ({
+    version: entry.data.version,
+    page: announced[entry.data.version],
+    Notes: (await render(entry)).Content,
+  })),
+);
+---
+
+<Page
+  title="Releases · React Chaos"
+  description="What changed in each release of React Chaos, and how to upgrade."
+>
+  <div class="article">
+    <h1>Releases</h1>
+    <p class="lead">
+      What changed, from the <a
+        href="https://github.com/jchiatt/react-chaos/blob/master/CHANGELOG.md">changelog</a
+      >. <code>npm ls react-chaos</code> shows which version you have. There is an <a
+        href="/releases/rss.xml">RSS feed</a
+      >.
+    </p>
+    {
+      releases.map(({ version, page, Notes }) => (
+        <article class="release" aria-labelledby={`v${version}`}>
+          <h2 id={`v${version}`}>
+            <a href={page ?? `#v${version}`}>{version}</a>
+          </h2>
+          <div class="prose">
+            {page && (
+              <p>
+                <a href={page}>{hasVideo ? 'See 2.1 in a video, with every part explained' : 'Read about 2.1, with every part explained'}</a>
+              </p>
+            )}
+            <Notes />
+          </div>
+        </article>
+      ))
+    }
+    <p>
+      Older versions are on <a href="https://github.com/jchiatt/react-chaos/releases"
+        >GitHub releases</a
+      >.
+    </p>
+  </div>
+</Page>

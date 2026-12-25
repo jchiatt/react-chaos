@@ -1,0 +1,14 @@
+---
+// In the page, so the right colours are there before anything is painted.
+---
+
+<script is:inline>
+  (() => {
+    let kept;
+    try {
+      kept = localStorage.getItem('starlight-theme');
+    } catch {}
+    const light = matchMedia('(prefers-color-scheme: light)').matches;
+    document.documentElement.dataset.theme = kept || (light ? 'light' : 'dark');
+  })();
+</script>

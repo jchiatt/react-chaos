@@ -1,0 +1,159 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--ground);
+  scrollbar-color: var(--ink-2) transparent;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 400 1.0625rem/1.55 var(--sans);
+}
+h1,
+h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(2.5rem, 1.45rem + 3.3vw, 4.5rem);
+}
+h2 {
+  font-size: clamp(1.9rem, 1.3rem + 2.2vw, 3rem);
+}
+h3 {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+p {
+  margin: 0;
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+.sr-only,
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip:focus {
+  position: fixed;
+  z-index: 2;
+  inset: 0.75rem auto auto 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--paper);
+}
+main:focus {
+  outline: none;
+}
+.top {
+  height: 4.5rem;
+  padding-inline: var(--gutter);
+}
+.end {
+  margin-top: clamp(4rem, 10vw, 8rem);
+  padding: 2rem var(--gutter) 3rem;
+  border-top: 1px solid var(--line);
+}
+.alarm {
+  color: var(--alarm);
+}
+
+.button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1.1rem;
+  border: 2px solid var(--ink);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--ink);
+  font: 600 1rem/1.2 var(--sans);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.button:hover {
+  background: var(--line);
+}
+.button:active {
+  translate: 0 1px;
+}
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.button-big {
+  min-height: 3.5rem;
+  padding-inline: 1.6rem;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+.button-big:hover {
+  background: color-mix(in oklab, var(--ink) 86%, var(--ground));
+}
+.button-plain {
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.button-small {
+  min-height: 2rem;
+  padding: 0.2rem 0.7rem;
+  border-width: 1.5px;
+  font-size: 0.875rem;
+}
+
+.mark {
+  display: inline-block;
+  vertical-align: middle;
+}
+.mark svg {
+  display: block;
+  width: 1.25em;
+  height: 1.25em;
+}
+.mark-broken {
+  color: var(--alarm);
+}
+.mark-unknown {
+  color: var(--ink-2);
+}
+
+.install {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  max-width: 28rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--paper);
+}
+.install code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

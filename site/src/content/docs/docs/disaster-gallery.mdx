@@ -1,0 +1,131 @@
+---
+title: Disaster Gallery
+description: Render each component with long text, missing data and broken images in a real browser, and find what is cut off, overlapping or gone.
+---
+
+import { Mark } from '../../../components/Mark';
+import Output from '../../../components/Output.astro';
+import Sample from '../../../components/Sample.astro';
+
+A button cuts off its German label. A table pokes out of the page on a phone. An avatar shows the browser's broken-image box. A screenshot test only tells you that something changed, so a button that has cut off its label since the day it shipped is the picture it compares with.
+
+`runGallery` renders each component under twelve conditions, in a real browser, and finds breakage that needs no picture to compare with.
+
+```sh
+npm install --save-dev react-chaos vitest @vitest/browser-playwright playwright
+npx playwright install chromium
+```
+
+<Sample file="disaster-gallery/vitest.config.ts" title="vitest.config.ts" />
+
+Copy this test and run it with `npx vitest run`. The button in it has a mistake.
+
+<Sample file="disaster-gallery/button.test.tsx" title="button.test.tsx" />
+
+It fails, and prints this:
+
+<Output file="samples/button.txt" label="Disaster Gallery of the button" />
+
+A long label and one that cannot wrap are both cut off. Let the button grow, and let its label wrap:
+
+<Sample
+  file="disaster-gallery/button-fixed.test.tsx"
+  region="fixed"
+  title="button.test.tsx"
+/>
+
+Now the test passes. It has two minutes because Vitest stops a browser test after 15 seconds. Expect about a second for each component.
+
+## Add your components
+
+`base` holds a component's normal props. `text`, `images` and `data` name the ones that awkward content goes into:
+
+<Sample
+  file="disaster-gallery/gallery.cases.tsx"
+  region="cases"
+  title="gallery.cases.tsx"
+/>
+
+Do you have Storybook stories? `fromStories` makes the cases from them. A text argument becomes a text slot, an array becomes data, and an image address becomes an image, unless a story's `parameters.chaos.gallery` says otherwise:
+
+<Sample file="disaster-gallery/stories.tsx" title="gallery.cases.tsx" />
+
+Install `axe-core` and pass it as `axe` to have every cell checked for accessibility as well.
+
+## Look at it yourself
+
+`<Gallery>` runs the same checks on a page of your own, with every component live and what broke outlined in red. Click a cell to open it alone. The `replay` link in a report opens the same cell.
+
+<Sample file="disaster-gallery/page.tsx" region="page" />
+
+[This one is live](/examples/design-system). It has seven components with one bug each, and in a test it prints this:
+
+<Output
+  file="gallery.txt"
+  to="✗ button × unbreakable"
+  label="Disaster Gallery of the design system"
+/>
+
+The badge fails contrast in its normal state, so it counts once, under `base`. The other columns show the same fault without a number.
+
+## The twelve conditions
+
+| Condition     | What the component gets                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `base`        | Its own props. What breaks here was broken before any chaos.                                                                         |
+| `long-text`   | Text at least three times as long, from real German, Finnish, Portuguese and French labels, a 47-character name and a payment error. |
+| `unbreakable` | A 60-letter word, a long email address or a hash.                                                                                    |
+| `pseudo`      | Accented letters in brackets, about 40% longer.                                                                                      |
+| `emoji`       | Families, skin tones and flags around the text.                                                                                      |
+| `rtl`         | Arabic or Hebrew, some mixed with Latin, in a right-to-left container.                                                               |
+| `empty`       | No text, no rows, no image.                                                                                                          |
+| `null-data`   | Rows with fields that are `null`.                                                                                                    |
+| `huge-data`   | 500 rows.                                                                                                                            |
+| `img-404`     | Images that do not load.                                                                                                             |
+| `narrow`      | Half the width, at most 320 px.                                                                                                      |
+| `font-200`    | Text twice the size.                                                                                                                 |
+
+A dash in the report means a condition does not apply, such as an image condition for a component with no image. The seed picks which long string each slot gets, so the same seed gives the same content.
+
+## What it finds
+
+| Kind                | Means                                                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `clipped`           | `overflow: hidden` cuts off text.                                                                                     |
+| `truncated`         | An ellipsis, a line clamp or your own code cuts text short, and no `title`, `aria-label` or description has the rest. |
+| `overflow`          | Text spills out of the box it is painted in.                                                                          |
+| `escapes-container` | Content pokes out of the sides of the component's container.                                                          |
+| `overlap`           | Text is drawn over other text.                                                                                        |
+| `broken-image`      | An image did not load, and nothing took its place.                                                                    |
+| `crash`             | Rendering threw.                                                                                                      |
+| `console-error`     | The component logged an error as it mounted, such as React's warning about a duplicate key.                           |
+| `axe`               | An accessibility rule is broken, if you passed `axe`.                                                                 |
+
+If something is meant to be that way, put `data-chaos-allow="clipped"` on the element, with the kinds to allow, or without any to allow all.
+
+A cell marked `?` is unreached. The value never got to the screen, or the cell had not settled in time. It proves nothing, so the report is not `ok`.
+
+## Options
+
+| Option       | Meaning                                                                           |
+| ------------ | --------------------------------------------------------------------------------- |
+| `seed`       | Default `'react-chaos'`.                                                          |
+| `conditions` | Which conditions to run, in order. All by default, and `base` always runs first.  |
+| `axe`        | `import axe from 'axe-core'` for accessibility findings.                          |
+| `axeOptions` | Options for `axe.run`. By default it checks the WCAG 2 rules for levels A and AA. |
+| `wrap`       | `(node, cell) => node`, to put your providers or theme around each cell.          |
+| `container`  | Where cells are mounted. By default at the end of `document.body`.                |
+| `quietMs`    | How long nothing may change before a cell counts as settled. Default 50.          |
+| `timeoutMs`  | The longest a cell may take to settle. Default 2000.                              |
+| `onCell`     | Called with each cell as it finishes.                                             |
+
+`defineCase` also takes `id`, `name`, `width` (320 px by default) and `skip`, a list of conditions that make no sense for the component.
+
+## What it cannot do
+
+- **It cannot run in jsdom**, which has no layout. It says so and does not pass.
+- **Widths depend on fonts.** Bundle the font your components use, and run it in one browser build, or a finding on the edge can differ from machine to machine.
+- **`font-200` only reaches text sized in `em` or `%`.** Text in `px` or `rem` cannot grow this way, and its cell is unreached.
+- **It does not emulate forced colours or slow images**, and does not measure layout shift.
+- **React warns once for each component on a page.** Run it on a fresh page to be sure of every `console-error`. Vitest gives each test file its own.
+- **It does not know what looks good.** It finds what is cut off, on top of something else, or gone.

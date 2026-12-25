@@ -1,0 +1,72 @@
+/* One green for everything that is fine. The alarm colour appears only on what is really broken. */
+@font-face {
+  font-family: 'Recursive Display';
+  src: url('../fonts/recursive-display.woff2') format('woff2');
+  font-weight: 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Recursive Sans';
+  src: url('../fonts/recursive-sans.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Recursive Mono';
+  src: url('../fonts/recursive-mono.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --display: 'Recursive Display', 'Recursive Sans', system-ui, sans-serif;
+  --sans: 'Recursive Sans', system-ui, sans-serif;
+  --mono: 'Recursive Mono', ui-monospace, 'Cascadia Mono', Menlo, monospace;
+
+  --ground: light-dark(#cbe2d1, #0d1b13);
+  --paper: light-dark(#f3faf5, #16281d);
+  --band: light-dark(#e1efe5, #1c3225);
+  --ink: light-dark(#0e2417, #e3f2e6);
+  --ink-2: light-dark(#35523f, #a5c0ad);
+  --line: light-dark(#0e241733, #e3f2e633);
+  --link: light-dark(#0a5a34, #90e2b0);
+  --alarm: light-dark(#b3200e, #ff8a73);
+  --alarm-tint: light-dark(#fbe3de, #43201a);
+
+  --radius: 0.75rem;
+  --gutter: clamp(1rem, 4vw, 3.5rem);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+/* Wide code and tables fade out at an edge that has more behind it. */
+[data-more~='end'] {
+  mask-image: linear-gradient(to left, transparent, #000 4rem);
+}
+[data-more~='start'] {
+  mask-image: linear-gradient(to right, transparent, #000 4rem);
+}
+[data-more='start end'] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 4rem calc(100% - 4rem),
+    transparent
+  );
+}

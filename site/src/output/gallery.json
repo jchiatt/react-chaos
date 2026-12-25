@@ -1,0 +1,398 @@
+{
+  "summary": {
+    "cases": 7,
+    "cells": 84,
+    "clean": 41,
+    "broken": 26,
+    "unreached": 0,
+    "notApplicable": 17,
+    "findings": 20
+  },
+  "conditions": [
+    "base",
+    "long-text",
+    "unbreakable",
+    "pseudo",
+    "emoji",
+    "rtl",
+    "empty",
+    "null-data",
+    "huge-data",
+    "img-404",
+    "narrow",
+    "font-200"
+  ],
+  "grid": [
+    {
+      "id": "button",
+      "cells": [
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        }
+      ]
+    },
+    {
+      "id": "badge",
+      "cells": [
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 0
+        }
+      ]
+    },
+    {
+      "id": "avatar",
+      "cells": [
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        }
+      ]
+    },
+    {
+      "id": "user-card",
+      "cells": [
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        }
+      ]
+    },
+    {
+      "id": "toast",
+      "cells": [
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        }
+      ]
+    },
+    {
+      "id": "breadcrumbs",
+      "cells": [
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        }
+      ]
+    },
+    {
+      "id": "members-table",
+      "cells": [
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "clean",
+          "own": 0
+        },
+        {
+          "status": "n/a",
+          "own": 0
+        },
+        {
+          "status": "broken",
+          "own": 1
+        },
+        {
+          "status": "broken",
+          "own": 1
+        }
+      ]
+    }
+  ]
+}

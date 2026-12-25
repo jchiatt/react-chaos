@@ -1,0 +1,100 @@
+/* The guides, in the site's colours. Starlight's own rules sit in layers, so these win. */
+:root,
+:root[data-theme] {
+  --sl-font: 'Recursive Sans';
+  --sl-font-mono: 'Recursive Mono';
+  --sl-color-white: var(--ink);
+  --sl-color-gray-1: var(--ink);
+  --sl-color-gray-2: var(--ink);
+  --sl-color-gray-3: var(--ink-2);
+  --sl-color-gray-4: var(--ink-2);
+  --sl-color-gray-5: var(--line);
+  --sl-color-gray-6: var(--band);
+  --sl-color-gray-7: var(--band);
+  --sl-color-black: var(--paper);
+  --sl-color-text: var(--ink);
+  --sl-color-text-accent: var(--link);
+  --sl-color-text-invert: var(--ground);
+  --sl-color-accent: var(--link);
+  --sl-color-accent-high: var(--link);
+  --sl-color-accent-low: var(--band);
+  --sl-color-bg: var(--paper);
+  --sl-color-bg-nav: var(--ground);
+  --sl-color-bg-sidebar: var(--ground);
+  --sl-color-bg-inline-code: var(--band);
+  --sl-color-bg-accent: var(--ink);
+  --sl-color-hairline: var(--line);
+  --sl-color-hairline-light: var(--line);
+  --sl-color-hairline-shade: transparent;
+  --sl-line-height: 1.65;
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 16rem;
+  --sl-text-h1: clamp(2.25rem, 1.6rem + 2.4vw, 3.25rem);
+  --sl-text-h2: 1.75rem;
+  --sl-text-h3: 1.3125rem;
+  --sl-text-h4: 1.125rem;
+}
+.sidebar-content {
+  --sl-color-text-accent: var(--ink);
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover {
+  background: var(--ink);
+  color: var(--ground);
+}
+h1#_top,
+.sl-markdown-content h2 {
+  font-family: var(--display);
+  font-weight: 900;
+  letter-spacing: -0.015em;
+}
+.sl-markdown-content :is(h3, h4) {
+  font-weight: 700;
+}
+.sl-markdown-content h2:not(:first-child) {
+  margin-top: 3.5rem;
+}
+.sl-markdown-content table {
+  border-collapse: collapse;
+}
+@media (min-width: 50em) {
+  .sl-markdown-content table {
+    display: table;
+    width: 100%;
+  }
+}
+.sl-markdown-content tr:nth-child(odd) td {
+  background: var(--band);
+}
+.sl-markdown-content :is(th, td) {
+  border: 0;
+  padding: 0.6rem 0.75rem;
+  vertical-align: top;
+}
+/* The line between the title and the text says nothing. */
+.content-panel + .content-panel {
+  border: 0;
+  padding-top: 0;
+}
+
+.sl-markdown-content .output {
+  margin-top: 1rem;
+}
+.sl-markdown-content .mark {
+  margin: 0;
+}
+
+/* A caution is not a failure: ink on green, and no alarm. */
+.sl-markdown-content .starlight-aside {
+  border: 2px solid var(--ink);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--ink);
+}
+.sl-markdown-content .starlight-aside__title,
+.sl-markdown-content .starlight-aside code {
+  color: inherit;
+}
+.sl-markdown-content .starlight-aside code {
+  background: var(--band);
+}

@@ -1,0 +1,19 @@
+---
+import SiteLinks from './SiteLinks.astro';
+import ThemeToggle from './ThemeToggle.astro';
+---
+
+<div class="menu-footer">
+  <SiteLinks />
+  <ThemeToggle />
+</div>
+
+<style>
+  .menu-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--line);
+  }
+</style>

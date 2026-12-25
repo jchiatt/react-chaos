@@ -5,11 +5,41 @@ import { fixedQuery, readFixed, type Bug } from './bugs';
 import type { Signup } from './schema';
 import { SignupForm } from './SignupForm';
 
+const signupForm = () => document.querySelector<HTMLFormElement>('form.signup');
+
 export function App() {
   const [fixed, setFixed] = useState<Set<Bug>>(() => readFixed());
   const [formKey, setFormKey] = useState(0);
   const [member, setMember] = useState<Signup | null>(null);
   const lastSent = useRef<Signup | undefined>(undefined);
+
+  /**
+   * The lab puts a new form in place of the one on the page, and so does
+   * switching a bug. This remembers what is typed in it, if anything is, and
+   * returns how to type it into the new one. A number input refuses "1,5", so
+   * what was typed is kept beside what the field made of it.
+   */
+  const refused = useRef(new Map<string, { typed: string; held: string }>());
+  const keep = () => {
+    const entries = [...new FormData(signupForm()!)]
+      .map(([name, value]): [string, string] => {
+        const before = refused.current.get(name);
+        return [name, before?.held === value ? before.typed : String(value)];
+      })
+      .filter(([, typed]) => typed !== '');
+    if (entries.length === 0) return undefined;
+    return () => {
+      refused.current.clear();
+      for (const [name, typed] of entries) {
+        const input = signupForm()!.querySelector<HTMLInputElement>(
+          `[name="${name}"]`,
+        )!;
+        input.value = typed;
+        if (input.value !== typed)
+          refused.current.set(name, { typed, held: input.value });
+      }
+    };
+  };
 
   const onSubmit = useCallback((signup: Signup) => {
     lastSent.current = signup;
@@ -17,6 +47,7 @@ export function App() {
   }, []);
 
   const toggle = (bug: Bug) => {
+    const putBack = keep();
     const next = new Set(fixed);
     if (next.has(bug)) next.delete(bug);
     else next.add(bug);
@@ -25,9 +56,12 @@ export function App() {
       '',
       `${window.location.pathname}${fixedQuery(next)}`,
     );
-    setFixed(next);
-    setFormKey((key) => key + 1);
-    setMember(null);
+    flushSync(() => {
+      setFixed(next);
+      setFormKey((key) => key + 1);
+      setMember(null);
+    });
+    putBack?.();
   };
 
   return (
@@ -71,7 +105,8 @@ export function App() {
       <FuzzLab
         fixed={fixed}
         onToggle={toggle}
-        form={() => document.querySelector<HTMLFormElement>('form.signup')}
+        form={signupForm}
+        keep={keep}
         reset={() => flushSync(() => setFormKey((key) => key + 1))}
         sent={() => lastSent.current}
       />

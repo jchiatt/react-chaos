@@ -1,0 +1,157 @@
+---
+/**
+ * The release video and what it says. The video is fetched when the site is
+ * built (scripts/video.mjs); without it only the words are here.
+ */
+import { Mark } from './Mark';
+import { scenes } from '../data/transcript';
+import { hasVideo as here, source } from '../data/video';
+
+---
+
+<section class="tour" aria-labelledby="tour">
+  {
+    here && (
+      <figure class="tour-frame">
+        <video
+          controls
+          playsinline
+          preload="none"
+          width="1920"
+          height="1080"
+          poster="/video/react-chaos-2-1-poster.jpg"
+          aria-label="A tour of React Chaos 2.1, four and a half minutes"
+        >
+          <source src={source} type="video/mp4" />
+          <track
+            kind="captions"
+            src="/video/react-chaos-2-1.en.vtt"
+            srclang="en"
+            label="English"
+            default
+          />
+          <a href={source}>Download the video</a>
+        </video>
+        <figcaption>
+          <Mark kind="up" label="" /> The three tools at work <span>4:26, with captions</span>
+        </figcaption>
+      </figure>
+    )
+  }
+  <details open={!here}>
+    <summary id="tour">{here ? 'Read it instead' : 'A tour of 2.1, in words'}</summary>
+    <p class="tour-voice">
+      {here ? 'The narrator is a synthetic voice. A time starts the video there.' : 'The words of a video tour, with the time each scene starts.'}
+    </p>
+    <ol>
+      {
+        scenes.map(({ time, seconds, title, words }) => (
+          <li>
+            <p class="tour-scene">
+              <time data-at={here ? seconds : undefined}>{time}</time> <strong>{title}</strong>
+            </p>
+            <p>{words}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </details>
+</section>
+
+<script>
+  const video = document.querySelector<HTMLVideoElement>('.tour video');
+  for (const time of document.querySelectorAll<HTMLElement>('.tour [data-at]')) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = time.textContent;
+    button.setAttribute('aria-label', `Play from ${time.textContent}`);
+    button.addEventListener('click', () => {
+      if (!video) return;
+      video.currentTime = Number(time.dataset.at);
+      void video.play();
+      video.scrollIntoView({ block: 'nearest' });
+      video.focus({ preventScroll: true });
+    });
+    time.replaceWith(button);
+  }
+</script>
+
+<style>
+  .tour {
+    display: grid;
+    gap: 1rem;
+  }
+  .tour-frame {
+    margin: 0;
+    padding: clamp(0.375rem, 1.5vw, 0.875rem);
+    padding-bottom: 0;
+    border-radius: 1.25rem;
+    background: #0d1b13;
+    color: #e3f2e6;
+  }
+  figcaption {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.8rem 0.5rem;
+    font-weight: 600;
+  }
+  figcaption span:last-child {
+    margin-inline-start: auto;
+    font: 400 0.875rem/1.4 var(--mono);
+    color: #a5c0ad;
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border-radius: 0.6rem;
+    background: #000;
+  }
+  summary {
+    width: fit-content;
+    padding-block: 0.4rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .tour-voice {
+    margin-top: 0.5rem;
+    color: var(--ink-2);
+  }
+  ol {
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+    columns: 2 24rem;
+    column-gap: 3rem;
+  }
+  li {
+    break-inside: avoid;
+    padding-bottom: 1.25rem;
+  }
+  .tour-scene {
+    margin-bottom: 0.25rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+  }
+  time,
+  .tour :global(li button) {
+    flex: none;
+    font: 500 0.9375rem/1.4 var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .tour :global(li button) {
+    min-height: 1.75rem;
+    padding: 0.1rem 0.5rem;
+    border: 1.5px solid var(--ink);
+    border-radius: 0.375rem;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .tour :global(li button:hover) {
+    background: var(--line);
+  }
+</style>

@@ -1,0 +1,78 @@
+/* A report as a table: one row for each thing that crashed, one mark in each cell. */
+.matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font: 500 0.875rem/1.2 var(--mono);
+}
+.matrix th,
+.matrix td {
+  padding: 0;
+  text-align: center;
+  font-weight: 500;
+}
+.matrix thead th {
+  padding-block: 0.625rem;
+}
+.matrix th:first-child {
+  text-align: start;
+}
+.matrix tbody tr:nth-child(odd) {
+  background: var(--paper);
+}
+.matrix tbody tr:nth-child(even) {
+  background: var(--band);
+}
+.matrix tbody td {
+  height: 3.25rem;
+  font-size: 1.125rem;
+}
+.matrix button {
+  min-height: 3.25rem;
+  width: 100%;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+}
+.matrix thead th:first-child {
+  padding-inline-start: 0.75rem;
+}
+.matrix .is-now th {
+  font-weight: 700;
+}
+.matrix tbody .matrix-end {
+  padding-inline: 0.75rem;
+  font-size: inherit;
+  text-align: end;
+}
+.matrix-end strong {
+  font-weight: 700;
+}
+/* On a wide table the last column says it. */
+.matrix-verdict {
+  display: none;
+}
+.matrix-verdict.alarm {
+  font-weight: 700;
+}
+@container report (max-width: 34rem) {
+  .matrix {
+    font-size: 0.75rem;
+  }
+  .matrix button {
+    padding-inline: 0.5rem;
+  }
+  /* No room for a column of its own: the verdict goes under the name. */
+  .matrix-end {
+    display: none;
+  }
+  .matrix .matrix-verdict {
+    display: block;
+    padding: 0 0.5rem 0.5rem;
+  }
+}

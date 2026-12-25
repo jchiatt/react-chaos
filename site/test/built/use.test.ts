@@ -1,0 +1,357 @@
+// What people come to do.
+import { existsSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { open, site, start, stop } from './serve';
+
+beforeAll(start);
+afterAll(stop);
+
+const phone = { viewport: { width: 360, height: 740 } };
+
+test.each([
+  { name: 'a desk', options: {} },
+  { name: 'a phone', options: phone },
+])(
+  'break something from the keyboard, and send the link, on $name',
+  async ({ options }) => {
+    const { page, wrong, close } = await open('/', options);
+    const button = page.getByRole('button', { name: 'Break something' });
+    await page.locator('.x-press button:enabled').waitFor();
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const said = page.getByRole('status');
+    await said.getByText('The lyrics crashed. The rest still works.').waitFor();
+    await page.getByText('No lyrics right now.', { exact: true }).waitFor();
+    expect(await page.getByText('Everything Is Fine').first().isVisible()).toBe(
+      true,
+    );
+    const link = page.url();
+    expect(link).toMatch(/\?chaos=\w+$/);
+
+    // The same link in another browser.
+    const other = await open(link.replace(site, ''), options);
+    await other.page
+      .getByText('No lyrics right now.', { exact: true })
+      .waitFor();
+    await other.page
+      .getByRole('status')
+      .getByText('The lyrics crashed. The rest still works.')
+      .waitFor();
+    expect(other.wrong).toEqual([]);
+    await other.close();
+
+    // The same crash with one boundary around everything.
+    await page.getByLabel('One for everything').check();
+    await said.getByText('down too').waitFor();
+    await page.getByText('Something went wrong.').waitFor();
+    expect(await page.getByText('Up next').count()).toBe(0);
+    expect(wrong).toEqual([]);
+    await close();
+  },
+);
+
+test.each([
+  { boundaries: 'One per feature', verdicts: Array(4).fill('contained') },
+  {
+    boundaries: 'One per part',
+    verdicts: ['violated', 'contained', 'contained', 'contained'],
+  },
+])(
+  'on a phone every row says its verdict: $boundaries',
+  async ({ boundaries, verdicts }) => {
+    const { page, close } = await open('/', phone);
+    await page.locator('.x-press button:enabled').waitFor();
+    await page.getByLabel(boundaries).check();
+    await page
+      .getByRole('button', { name: 'Break every part in turn' })
+      .click();
+    const rows = page.locator('.x-report tbody tr');
+    const seen = async () =>
+      (await rows.allInnerTexts()).map(
+        (text) => /contained|violated/.exec(text)?.[0],
+      );
+    await expect.poll(seen, { timeout: 15_000 }).toEqual(verdicts);
+    // All of it, without scrolling sideways.
+    const right = await page
+      .locator('.x-report')
+      .evaluate((report) =>
+        Math.max(
+          ...[...report.querySelectorAll('th, td, span')].map(
+            (part) => part.getBoundingClientRect().right,
+          ),
+        ),
+      );
+    expect(right).toBeLessThanOrEqual(360);
+    await close();
+  },
+);
+
+test('press Tab from the top and reach the button in seven', async () => {
+  const { page, close } = await open('/');
+  await page.locator('.x-press button:enabled').waitFor();
+  const reached: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    await page.keyboard.press('Tab');
+    reached.push(
+      await page.evaluate(() => {
+        const element = document.activeElement as HTMLElement;
+        const { outlineStyle, outlineWidth } = getComputedStyle(element);
+        const shown = outlineStyle !== 'none' && outlineWidth !== '0px';
+        return `${element.innerText.trim() || element.getAttribute('aria-label')}${shown ? '' : ' (no ring)'}`;
+      }),
+    );
+  }
+  expect(reached).toEqual([
+    'Skip to content',
+    'React Chaos',
+    'Guides',
+    'Releases',
+    'GitHub',
+    'Dark colours',
+    'Break something',
+  ]);
+  await close();
+});
+
+test('the music plays on, or stops, as the boundary says', async () => {
+  const { page, close } = await open('/');
+  await page.evaluate(() => {
+    const kept = AudioContext.prototype.close;
+    AudioContext.prototype.close = function () {
+      document.body.dataset.silent = 'yes';
+      return kept.call(this);
+    };
+  });
+  const silent = () => page.evaluate(() => document.body.dataset.silent);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Break something' }).click();
+  await page.getByText('No lyrics right now.', { exact: true }).waitFor();
+  expect(await silent()).toBeUndefined();
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await page.getByLabel('One for everything').check();
+  await page.evaluate(() => delete document.body.dataset.silent);
+  await page.getByRole('button', { name: 'Break something' }).click();
+  await page.getByText('Something went wrong.').waitFor();
+  expect(await silent()).toBe('yes');
+
+  // One per part: the button outlives the track, and has nothing to play.
+  await page.getByRole('button', { name: 'Put it back' }).click();
+  await page.getByLabel('One per part').check();
+  await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  await page.evaluate(() => delete document.body.dataset.silent);
+  await page.getByRole('button', { name: 'Break the track' }).click();
+  await page.getByText('with nothing to play').waitFor();
+  await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  expect(await silent()).toBe('yes');
+  await close();
+});
+
+test('search finds a guide', async () => {
+  const { page, wrong, close } = await open('/docs');
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder('Search').fill('half-alive');
+  const hit = page.locator('dialog a[href*="/docs/blast-radius"]').first();
+  await hit.waitFor();
+  await hit.click();
+  await page.waitForURL(/\/docs\/blast-radius/);
+  expect(wrong).toEqual([]);
+  await close();
+});
+
+describe('the examples', () => {
+  test('the shop replays one crash from its link', async () => {
+    const { page, wrong, close } = await open(
+      '/examples/storefront?chaos-fault=card-input',
+    );
+    await page.getByText('The card field failed to load.').first().waitFor();
+    expect(await page.getByRole('button', { name: /^Pay/ }).count()).toBe(1);
+    expect(wrong).toEqual([]);
+    await page.getByRole('link', { name: /Read the guide/ }).click();
+    await page.waitForURL(/\/docs\/blast-radius$/);
+    await close();
+  });
+
+  test('the design system opens one cell from its link', async () => {
+    const { page, wrong, close } = await open(
+      '/examples/design-system?gallery-seed=kiln-ui&gallery-case=toast&gallery-condition=long-text',
+    );
+    await page
+      .getByText(/overlap/)
+      .first()
+      .waitFor();
+    expect(wrong).toEqual([]);
+    await page.getByRole('link', { name: /Read the guide/ }).click();
+    await page.waitForURL(/\/docs\/disaster-gallery$/);
+    await close();
+  });
+
+  test('the form is fuzzed in the page', async () => {
+    const { page, wrong, close } = await open('/examples/signup', {
+      viewport: { width: 1280, height: 900 },
+    });
+    await page.getByRole('button', { name: 'Fuzz this form' }).click();
+    await page
+      .getByText(/the number input rewrites/)
+      .first()
+      .waitFor({
+        timeout: 60_000,
+      });
+    // Zod asks whether it may compile its schemas, is told no, and goes on.
+    expect(wrong.filter((said) => !said.includes('unsafe-eval'))).toEqual([]);
+    await page.getByRole('link', { name: /Read the guide/ }).click();
+    await page.waitForURL(/\/docs\/form-fuzz$/);
+    await close();
+  });
+});
+
+test('the signup example keeps what a visitor typed', async () => {
+  const { page, close } = await open('/examples/signup');
+  const field = (label: string) => page.getByLabel(label);
+  const mine = async () => [
+    await field('Your name').inputValue(),
+    await field('Tip for the studio fund').inputValue(),
+  ];
+  const tipIs = (state: 'Fixed' | 'Planted') =>
+    page.getByRole('button', { name: state }).first().click();
+  const back = page.getByRole('button', { name: 'Put my entries back' });
+  const replay = async () => {
+    await page.getByRole('button', { name: 'tip/locale-comma' }).focus();
+    await page.keyboard.press('Enter');
+    await back.waitFor();
+    expect((await mine())[1]).toBe('15');
+  };
+
+  // Another version of the form, and one whose number field refuses the entry.
+  await tipIs('Fixed');
+  await field('Your name').fill('Ann Lee');
+  await field('Tip for the studio fund').fill('1,5');
+  await tipIs('Planted');
+  expect(await mine()).toEqual(['Ann Lee', '']);
+  await tipIs('Fixed');
+  expect(await mine()).toEqual(['Ann Lee', '1,5']);
+  await tipIs('Planted');
+
+  // A whole run.
+  await page.getByRole('button', { name: 'Fuzz this form' }).click();
+  await page.getByText(/this run found exactly those/).waitFor({
+    timeout: 60_000,
+  });
+  await field('Tip for the studio fund').fill('3');
+  expect(await mine()).toEqual(['Ann Lee', '3']);
+
+  // What is typed during a run would be gone in a moment, so it is not taken.
+  await page.getByRole('button', { name: 'Fuzz this form' }).click();
+  await field('Your name').press('x');
+  await page.getByText(/this run found exactly those/).waitFor({
+    timeout: 60_000,
+  });
+  expect(await mine()).toEqual(['Ann Lee', '3']);
+
+  // One case, from the keyboard. A second replay loses nothing.
+  await replay();
+  const link = page.url().replace(site, '');
+  expect(link).toMatch(/case=tip%2Flocale-comma$/);
+  await replay();
+  await back.click();
+  expect(await mine()).toEqual(['Ann Lee', '3']);
+  expect(await back.count()).toBe(0);
+
+  // A replayed case can be read and changed, and then it is theirs too.
+  await replay();
+  await field('Your name').fill('Tomás');
+  await replay();
+  await back.click();
+  expect(await mine()).toEqual(['Tomás', '15']);
+  await back.click();
+  expect(await mine()).toEqual(['Ann Lee', '3']);
+  await back.click();
+  expect(await mine()).toEqual(['Tomás', '15']);
+  await back.click();
+
+  // With the lab closed the form is a form.
+  await replay();
+  await page.getByRole('button', { name: 'Close the Fuzz Lab' }).click();
+  await field('Your name').fill('June');
+  await page.getByRole('button', { name: 'Fuzz Lab' }).click();
+  await back.click();
+  expect(await mine()).toEqual(['Ann Lee', '3']);
+
+  // Switching a bug while a case is on show.
+  await replay();
+  await tipIs('Fixed');
+  expect(await mine()).toEqual(['Ann Lee', '3']);
+  await close();
+
+  // With the entries back, the address is no longer the case's: a reload does
+  // not type it, and Back leads to where the visitor came from.
+  const visit = await open('/docs/form-fuzz');
+  await visit.page.getByRole('link', { name: 'This signup form' }).click();
+  const tip = visit.page.getByLabel('Tip for the studio fund');
+  await tip.fill('3');
+  await visit.page.getByRole('button', { name: 'Fuzz this form' }).click();
+  await visit.page.getByText(/this run found exactly those/).waitFor({
+    timeout: 60_000,
+  });
+  const theCase = visit.page.getByRole('button', { name: 'tip/locale-comma' });
+  await theCase.click();
+  await visit.page.getByRole('button', { name: 'Put my entries back' }).click();
+  expect(await tip.inputValue()).toBe('3');
+  expect(new URL(visit.page.url()).search).toBe('');
+  await visit.page.reload();
+  await visit.page.waitForTimeout(1500);
+  expect(await tip.inputValue()).toBe('');
+  await visit.page.goBack();
+  await visit.page.waitForURL(/\/docs\/form-fuzz$/);
+  await visit.close();
+
+  // The address of that case, opened by somebody else.
+  const other = await open(link);
+  await other.page.waitForFunction(
+    () => document.querySelector<HTMLInputElement>('#tip')?.value === '15',
+  );
+  await other.close();
+});
+
+const video = '/video/react-chaos-2-1.mp4';
+if (existsSync(`dist${video}`))
+  test('the video plays with its captions, and jumps', async () => {
+    const part = await fetch(site + video, {
+      headers: { range: 'bytes=0-99' },
+    });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-length')).toBe('100');
+    const { page, wrong, close } = await open('/releases/2.1');
+    const player = page.locator('video');
+    expect(await player.getAttribute('preload')).toBe('none');
+    expect(await player.getAttribute('autoplay')).toBeNull();
+    await page.getByText('Read it instead').click();
+    await page.getByRole('button', { name: 'Play from 3:34' }).click();
+    const state = await page.waitForFunction(() => {
+      const video = document.querySelector('video')!;
+      const [cue] = video.textTracks[0]?.activeCues ?? [];
+      return (
+        video.currentTime > 215 &&
+        cue && {
+          time: video.currentTime,
+          paused: video.paused,
+          said: (cue as VTTCue).text,
+          width: video.videoWidth,
+        }
+      );
+    });
+    expect(await state.jsonValue()).toMatchObject({
+      paused: false,
+      width: 1920,
+      said: expect.stringMatching(/one comma five|of Europe/),
+    });
+    expect(wrong).toEqual([]);
+    await close();
+  });
+else
+  test('without the video there is its text, and no broken player', async () => {
+    const { page, close } = await open('/releases/2.1');
+    expect(await page.locator('video').count()).toBe(0);
+    await page.getByText('Type one comma five as a tip').waitFor();
+    await close();
+  });

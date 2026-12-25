@@ -1,0 +1,37 @@
+---
+const path = Astro.url.pathname;
+const links = [
+  { href: '/docs', label: 'Guides' },
+  { href: '/releases', label: 'Releases' },
+];
+---
+
+<nav class="site-links" aria-label="Site">
+  {
+    links.map(({ href, label }) => (
+      <a href={href} aria-current={path.startsWith(href) ? 'true' : undefined}>
+        {label}
+      </a>
+    ))
+  }
+  <a href="https://github.com/jchiatt/react-chaos">GitHub</a>
+</nav>
+
+<style>
+  .site-links {
+    display: flex;
+    gap: clamp(0.25rem, 1.5vw, 1rem);
+    font: 500 1rem/1 var(--sans);
+  }
+  a {
+    padding: 0.75rem 0.4rem;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  a:hover,
+  a[aria-current] {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.4em;
+  }
+</style>

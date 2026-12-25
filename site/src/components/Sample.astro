@@ -1,0 +1,18 @@
+---
+/** Code of a guide. It lives in samples/, where it is type-checked and its tests are run. */
+import { Code } from '@astrojs/starlight/components';
+import { sample } from './sources';
+
+interface Props {
+  file: string;
+  region?: string;
+  title?: string;
+}
+const { file, region, title } = Astro.props;
+---
+
+<Code
+  code={sample(file, region)}
+  lang={file.endsWith('x') ? 'tsx' : 'ts'}
+  title={title}
+/>

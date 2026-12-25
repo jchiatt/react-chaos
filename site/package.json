@@ -1,0 +1,51 @@
+{
+  "name": "react-chaos-site",
+  "private": true,
+  "version": "0.0.0",
+  "description": "https://reactchaos.dev: a front page you can break, the guides, the live examples and the releases.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/serve.mjs",
+    "typecheck": "astro check",
+    "test": "vitest run --project page --project browser && node scripts/samples.mjs",
+    "test:built": "vitest run --project built",
+    "outputs": "UPDATE_OUTPUTS=1 vitest run --project page --project browser && node scripts/samples.mjs --update"
+  },
+  "dependencies": {
+    "@astrojs/mdx": "8.2.1",
+    "@astrojs/react": "7.1.11",
+    "@astrojs/rss": "4.0.20",
+    "@astrojs/sitemap": "3.7.8",
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-error-boundary": "6.1.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@fontsource-variable/inter": "5.3.0",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitest/browser-playwright": "4.1.12",
+    "axe-core": "4.14.1",
+    "jsdom": "28.1.0",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "vitest-browser-react": "2.3.0",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "css-select": "7.0.0",
+    "css-what": "8.1.0",
+    "domutils": "4.1.2"
+  }
+}

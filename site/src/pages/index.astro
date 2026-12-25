@@ -1,0 +1,143 @@
+---
+import { Code } from 'astro:components';
+import { CutButtons } from '../components/CutButtons';
+import GalleryGrid from '../components/GalleryGrid.astro';
+import Install from '../components/Install.astro';
+import Output from '../components/Output.astro';
+import { sample } from '../components/sources';
+import { Experiment } from '../gibbon/Experiment';
+import tip from '../output/tip.json';
+import Page from '../layouts/Page.astro';
+import '../styles/gibbon.css';
+import '../styles/matrix.css';
+import '../styles/front.css';
+
+const buttons = [
+  { says: 'In the design', label: 'Save draft' },
+  { says: 'In French', label: 'Enregistrer les modifications et revenir au tableau de bord' },
+];
+---
+
+<Page
+  title="React Chaos: find out what one crash takes down"
+  description="React Chaos makes parts of your React app fail on purpose, so you see what your error boundaries do before your users do."
+>
+  <div class="front">
+    <div class="front-says">
+      <h1>If the lyrics crash, should the music stop?</h1>
+      <p>
+        React Chaos makes parts of a React app fail on purpose, so you see what your error
+        boundaries do before your users do. This player runs it. Go on:
+      </p>
+    </div>
+    <Experiment client:load>
+      <div slot="install" class="front-install">
+        <Install />
+        <p><a href="/docs">Get started</a> <a href="/releases/2.1">What’s new in 2.1</a></p>
+      </div>
+      <div slot="report" class="front-report">
+        <h2>Now break every part</h2>
+        <p>
+          One crash tells you about one boundary. A <a href="/docs/blast-radius">blast radius</a> breaks
+          each part in turn, writes down what went with it, and fails your test when something fell that should
+          have stood, or stood when it should have fallen.
+        </p>
+        <p>Move the boundaries above and run it again.</p>
+      </div>
+    </Experiment>
+    <noscript><p>Breaking the player needs JavaScript. The rest of this site does not.</p></noscript>
+  </div>
+
+  <section class="band band-code">
+    <div>
+      <h2>In your code it is a few lines</h2>
+      <p>
+        Wrap what may fail in <code>Chaos</code>. It does nothing until a <code>ChaosProvider</code> is
+        turned on. The seed decides who fails, so the same seed fails the same parts for everyone, on
+        every reload, until you have fixed it.
+      </p>
+      <p>
+        Next: <a href="/docs/turning-chaos-on">turn it on for one visitor, from a link</a>.
+      </p>
+    </div>
+    <Code
+      code={sample('front/player.tsx', 'player')}
+      lang="tsx"
+      themes={{ light: 'github-light-default', dark: 'github-dark-default' }}
+      defaultColor={false}
+    />
+  </section>
+
+  <section class="band band-gallery">
+    <div class="band-says">
+      <h2>What if the label is in French?</h2>
+      <p>
+        This button has cut off its longest labels since the day it shipped, so in a screenshot test
+        the cut-off button is the one that passes. The <a href="/docs/disaster-gallery"
+          >Disaster Gallery</a
+        > renders your components with long text, right-to-left text, missing data, broken images and 500
+        rows, and finds what is cut off, overlapping or gone.
+      </p>
+      <p><a href="/examples/design-system">Open the design system it was run on</a></p>
+    </div>
+    <CutButtons labels={buttons} />
+    <div class="band-wide">
+      <GalleryGrid />
+      <Output
+        file="gallery.txt"
+        from="✗ button × long-text"
+        to="✗ button × unbreakable"
+        label="What the gallery says about the button"
+      />
+    </div>
+  </section>
+
+  <section class="band band-forms">
+    <div class="band-says">
+      <h2>What if the tip is 1,5?</h2>
+      <p>
+        Much of Europe writes one and a half with a comma. A number input drops the comma, the schema
+        likes what is left, and nobody is told. <a href="/docs/form-fuzz">Form fuzz</a> types about 85
+        awkward things into your real form, in a real browser, and compares what the schema says, what
+        the form shows and what it sends.
+      </p>
+      <p><a href="/examples/signup">Open the form it was run on</a></p>
+    </div>
+    <ol class="chain">
+      <li><span>You type</span> <b>{tip.typed}</b></li>
+      <li><span>Chrome holds</span> <b>{tip.held}</b></li>
+      <li><span>The schema reads</span> <b>{tip.parsed}</b></li>
+      <li class="alarm"><span>The form sends</span> <b>{tip.sent}</b></li>
+    </ol>
+    <div class="band-wide">
+      <Output
+        file="signup.txt"
+        from="✗ tip: the number input"
+        to="✗ tip: the schema accepts"
+        label="What form fuzz says about the tip"
+      />
+    </div>
+  </section>
+
+  <section class="band band-start">
+    <h2>Where to start</h2>
+    <ul>
+      <li>
+        <a href="/docs">I want to break one component</a>
+        <span>Install it, wrap a part, see your fallback.</span>
+      </li>
+      <li>
+        <a href="/docs/error-boundaries">I don’t know where my boundaries should go</a>
+        <span>What to put inside one, and how to check it.</span>
+      </li>
+      <li>
+        <a href="/docs/disaster-gallery">I keep a component library</a>
+        <span>A test for every component, with your stories or without.</span>
+      </li>
+      <li>
+        <a href="/docs/form-fuzz">I have a form and a schema</a>
+        <span>Zod, Valibot, ArkType or any Standard Schema.</span>
+      </li>
+    </ul>
+  </section>
+</Page>

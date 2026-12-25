@@ -1,0 +1,63 @@
+React Chaos 2.1: transcript
+
+One narrator (a synthetic voice). The times are where each scene starts.
+
+0:00  What React Chaos is
+React Chaos makes your components throw on purpose, so you can see what your error boundaries really do before your users do. Version two point one adds three tools that tell you what broke.
+
+0:13  The question behind it
+The library grew out of one question from Brandon Dail. If this component crashes, should its siblings also crash? Until now, React Chaos answered it one random seed at a time.
+
+0:25  Blast Radius
+The first tool, Blast Radius, answers it for every chaos site at once. You mark the parts users care about as steady state regions, and a region can require another: Pay should go down when the card input does.
+
+0:40  One sweep, every fault
+Then one call, run blast radius, finds every chaos site, fails each one alone in a fresh copy of the app, and checks which regions survived. Every fault comes back contained, violated, escaped, or unreached.
+
+0:55  The Chaos Lab on a small shop
+Here it is on Kiln, a small ceramics shop with two planted boundary bugs. The Chaos Lab runs the sweep live in the browser. Three faults are contained, and three are violated.
+
+1:07  Bug one: spread
+One boundary wraps the whole sidebar. When the recommendations crash, the bag and the checkout vanish with them. That is spread: a region went down from a fault outside it.
+
+1:19  Bug two: half-alive
+The other boundary wraps only the card field. The card crashes, its fallback appears, and the Pay button stays clickable. That is the half-working checkout, and the sweep calls it half-alive.
+
+1:31  Replay, fix, and CI
+Click any row, and the store reopens with exactly that fault. With the fixed boundaries every fault is contained, and in CI the same sweep fails the build when one is not.
+
+1:43  The quieter failure: layout
+Error boundaries are one way a component library fails. Layout is the quieter way. Screenshot tests only flag a change, so a button that has clipped its label since the day it shipped is the baseline.
+
+1:56  Disaster Gallery
+The second tool, the Disaster Gallery, renders each component under twelve conditions. Its own props, then long translations, unbreakable emails, right to left text, empty and huge data, a broken image, a narrow column, and text at double size.
+
+2:15  Describe your components
+You name each component's props, and which hold text, images or rows. Storybook stories work too. Nine detectors then find real breakage in a real browser, with no baseline image.
+
+2:28  What broke, outlined
+Kiln UI is seven components, each with one planted bug. What broke is outlined in red. A clipped button, a badge that fails contrast, a toast action drawn over its message, and breadcrumbs that crash when the list is empty.
+
+2:43  The fixed components, and Radix Themes
+Switch to the fixed components, and the grid comes back clean. On a run against Radix Themes, all twelve of its layout findings held up on inspection.
+
+2:53  Three promises a form makes
+A form makes three promises about every value: the schema, the form, and what gets submitted all agree. Browsers and schema defaults break those promises quietly.
+
+3:05  Form fuzz
+The third tool, form fuzz, types seeded hostile input into the real form, one field at a time, in a real browser, and compares three answers: the schema's, the form's, and the payload's. It works with any Standard Schema, like Zod, Valibot or ArkType.
+
+3:23  The Fuzz Lab on a signup form
+Kiln Club is a signup form with four planted bugs. The Fuzz Lab runs about eighty cases against it, and reports twenty-nine findings from exactly seven causes.
+
+3:34  A tip of one comma five
+Type one comma five as a tip, the way much of Europe writes one and a half. Chrome's number input turns it into fifteen, the schema accepts fifteen, and the member card says you tipped fifteen dollars. Firefox sends zero.
+
+3:50  Three more bugs
+A length limit of twenty code units cuts a family emoji in half. A javascript link gets stored as a member's website. And the email error shows on screen, but is never linked to its field, so a screen reader is not told.
+
+4:04  A bug in the fix
+It even caught a bug in the fix. A name schema that trims, then requires one character, still let a zero-width space through.
+
+4:13  Install it
+All three are in React Chaos two point one. Install it from npm, read the guides at reactchaos.dev, and run any of the three examples yourself.

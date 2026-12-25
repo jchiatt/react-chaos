@@ -1,0 +1,88 @@
+---
+title: Blast radius
+description: Fail each part of a page in turn, in a test, and see which other parts went down with it.
+---
+
+import { Mark } from '../../../components/Mark';
+import Output from '../../../components/Output.astro';
+import Sample from '../../../components/Sample.astro';
+
+You have error boundaries. A crash in one part of the page still takes other parts with it, or leaves a half that is no use alone, and you find out from your users. `runBlastRadius` breaks each part in turn, in an ordinary test, and tells you which boundary is in the wrong place.
+
+```sh
+npm install --save-dev react-chaos react-error-boundary vitest jsdom @testing-library/react
+```
+
+Copy this test and run it with `npx vitest run`. It has a mistake in it.
+
+<Sample file="blast-radius/checkout.test.tsx" title="checkout.test.tsx" />
+
+It fails, and prints this:
+
+<Output file="samples/checkout.txt" label="Blast radius of the checkout" />
+
+The card field crashed and its boundary caught the error, so `card` is down. That is allowed. But the Pay button is still on the page with no card field, so a customer can press it. The boundary is too low. Put it around the whole form:
+
+<Sample
+  file="blast-radius/checkout-fixed.test.tsx"
+  region="fixed"
+  title="checkout.test.tsx"
+/>
+
+Now the card field and the button fall together, and the test passes.
+
+## Mark your own page
+
+The sweep needs to know two things about a page.
+
+**What can crash.** Wrap it in [`<Chaos id>`](/docs/api#chaos), or use `withChaos` or `useChaos`. These do nothing until chaos is turned on.
+
+**What has to survive.** Wrap each part that matters to a user in `<SteadyState id>`, inside the boundary that should take it down. If a part is no use without another, say so with `requires`. `<SteadyState>` renders its children and nothing else.
+
+Then give `runBlastRadius` the page and a way to mount it. It finds every site and region on the page, so there is no list to keep. `react-chaos/experiment` is a separate import, so only your tests load it.
+
+## Read the report
+
+Each row is one crash. Each column is one part of the page.
+
+| Mark                    | Means                                                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| <Mark kind="up" />      | The part stayed up.                                                                                |
+| <Mark kind="down" />    | It went down, and it was allowed to: the crash was in it, or in something it needs or sits inside. |
+| <Mark kind="broken" />  | A hypothesis is broken: a part that should have stood fell, or one that should have fallen stood.  |
+| <Mark kind="unknown" /> | The crash was not reached, so the row proves nothing.                                              |
+
+This is a [small shop](/examples/storefront) with two boundaries in the wrong place:
+
+<Output file="storefront.txt" label="Blast radius of the storefront" />
+
+- **`spread`** means a part went down although the crash was outside it. The bag and the recommendations share one boundary, so either takes the other with it. Give each its own.
+- **`half-alive`** means a part stayed up although something it requires went down. The Pay button outlived the card field. Move the boundary up, around both.
+
+A row ends in one of four outcomes: `contained`, `violated`, `escaped` when no boundary caught the error and the whole app went down, or `unreached`. Only a report where every row is `contained` is `ok`.
+
+## Replay one crash
+
+Each finding ends in a link such as `?chaos-fault=card-input`. [Read it in your app](/docs/turning-chaos-on#break-one-part-and-nothing-else), and that part alone crashes in front of you, every time.
+
+## How a sweep decides
+
+It mounts the page once with nothing broken, waits until it settles, and collects every site and region on the screen. Then, for each site, it mounts the page afresh, waits, breaks that site, waits again, and looks at what is left.
+
+- **A part may go down** when it has the crash's `id`, when the crash is inside it, or when it is inside the crash. From there, so may a part that sits inside or requires one that was allowed to go down. Nothing else gives permission.
+- **A part must go down** when one it requires has gone down.
+- **A loss is reported once, at its source.** If the bag is lost and the checkout needs the bag, only the bag is reported.
+- **A crash counts only when React has shown the result.** A throw in work that React abandoned proves nothing, and the row is `unreached`.
+
+A sweep that finds no sites or no regions is a problem and not a pass. So is a region `id` that is on the screen twice, or an app that never settles.
+
+The [API reference](/docs/api#runblastradiusapp-options) has the options and the shape of the report.
+
+## What it cannot do
+
+- **It breaks only what is on the screen.** A part that appears after a click is not found. Name it in `faults`, and the report shows it as `unreached`, so nobody takes it for a pass.
+- **It breaks only rendering**, the kind of error a boundary catches. Event handlers, effects and requests are not touched.
+- **It needs patience with Suspense.** React keeps a fallback on the screen for up to 300 ms (500 ms in React 18), so give such an app a `quietMs` of about 400 (600 in React 18), or its own `settle`.
+- **It waits in real time.** With fake timers, pass `settle`.
+- **`useChaos` cannot see what its component renders.** Give a region inside that component the same `id`, or use `<Chaos>` or `withChaos`.
+- **Do not wrap the sweep in `act`.** It does that itself where a test runner asks for it.

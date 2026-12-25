@@ -1,0 +1,22 @@
+---
+import { Mark } from '../components/Mark';
+import Page from '../layouts/Page.astro';
+import '../styles/matrix.css';
+import '../styles/article.css';
+---
+
+<Page title="Not here · React Chaos" description="There is no page at this address.">
+  <div class="article lost">
+    <h1>This page is down, and nobody broke it</h1>
+    <p class="lead">There is nothing at this address. The rest of the site still stands:</p>
+    <table class="matrix">
+      <caption class="sr-only">What is up</caption>
+      <tbody>
+        <tr><th scope="row">this page</th><td><Mark kind="down" label="not here" /></td></tr>
+        <tr><th scope="row"><a href="/">front page</a></th><td><Mark kind="up" /></td></tr>
+        <tr><th scope="row"><a href="/docs">guides</a></th><td><Mark kind="up" /></td></tr>
+        <tr><th scope="row"><a href="/releases">releases</a></th><td><Mark kind="up" /></td></tr>
+      </tbody>
+    </table>
+  </div>
+</Page>

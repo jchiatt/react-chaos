@@ -1,0 +1,67 @@
+<button type="button" class="theme-toggle" aria-label="Dark colours" aria-pressed="false" data-theme-toggle>
+  <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+    <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="2"></circle>
+    <path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"></path>
+  </svg>
+</button>
+
+<script>
+  const root = document.documentElement;
+  const system = matchMedia('(prefers-color-scheme: light)');
+  const buttons = document.querySelectorAll('[data-theme-toggle]');
+  const show = () => {
+    for (const button of buttons)
+      button.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
+  };
+  const kept = () => {
+    try {
+      return localStorage.getItem('starlight-theme');
+    } catch {
+      return null;
+    }
+  };
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('starlight-theme', root.dataset.theme);
+      } catch {}
+      show();
+    });
+  }
+  system.addEventListener('change', () => {
+    if (!kept()) root.dataset.theme = system.matches ? 'light' : 'dark';
+    show();
+  });
+  show();
+</script>
+
+<style>
+  .theme-toggle {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0.5rem;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .theme-toggle:hover {
+    background: var(--line);
+  }
+  .theme-toggle svg {
+    transition: rotate 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .theme-toggle[aria-pressed='true'] svg {
+    rotate: 180deg;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .theme-toggle svg {
+      transition: none;
+    }
+  }
+</style>

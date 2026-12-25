@@ -1,0 +1,128 @@
+---
+title: API reference
+description: Every option, function and type of React Chaos, in one place.
+---
+
+import Sample from '../../../components/Sample.astro';
+
+## `react-chaos`
+
+What an app needs. It is small, and does nothing until chaos is on.
+
+### `<ChaosProvider>`
+
+Turns chaos on for everything below it. A provider inside another inherits what it does not set.
+
+| Prop          | Meaning                                                                                                           |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `enabled`     | Turns chaos on. Off unless it is `true` here or on the part itself.                                               |
+| `seed`        | Decides what fails. Without one, each page load picks its own.                                                    |
+| `probability` | The chance of failing for parts that set none. 0.5 by default.                                                    |
+| `faults`      | Fails exactly these ids and nothing else, whatever their probability. `[]` fails nothing. It needs `enabled` too. |
+
+### `<Chaos>`
+
+Renders its children, or throws a [`ChaosError`](#chaoserror). Takes the [options](#options). `id` is required.
+
+### `withChaos(Component, options)`
+
+Returns the component, wrapped so that it may throw. Without an `id` it uses the component's name. With `enabled: false` it returns the component itself.
+
+### `useChaos(options)`
+
+Throws during the render of the component that calls it. `id` is required.
+
+### Options
+
+For `<Chaos>`, `withChaos` and `useChaos`.
+
+| Option        | Meaning                                                                                |
+| ------------- | -------------------------------------------------------------------------------------- |
+| `id`          | A name for the part that stays the same. Every part with one `id` shares one decision. |
+| `probability` | The chance of failing, from 0 to 1.                                                    |
+| `level`       | The same as 1 to 10, read as `level / 10`. `probability` wins over it.                 |
+| `message`     | The message of the error.                                                              |
+| `enabled`     | `true` or `false` here wins over the provider.                                         |
+
+A probability outside 0 to 1, or `NaN`, throws a `RangeError`.
+
+### `<SteadyState>`
+
+Marks a part of the page whose survival a [blast radius](/docs/blast-radius) measures. At any other time it renders its children and nothing else.
+
+| Prop       | Meaning                                                                               |
+| ---------- | ------------------------------------------------------------------------------------- |
+| `id`       | A name for the part. No two on the screen may share one.                              |
+| `requires` | Ids of parts it is no use without. When one of them goes down, it has to go down too. |
+
+### `ChaosError`
+
+What a failing part throws. It extends `Error`.
+
+| Field         | Meaning                                                                            |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `id`          | The part that failed.                                                              |
+| `seed`        | The seed that made it fail.                                                        |
+| `probability` | The chance it had.                                                                 |
+| `targeted`    | `true` if it was named, by `faults` or a blast radius, and not picked by the seed. |
+
+### `readChaosSeedFromLocation()`
+
+The value of `?chaos=` in the address, or else `localStorage.chaos`, or `undefined`. An empty value is a seed too. On a server it is always `undefined`.
+
+### `readChaosFaultsFromLocation()`
+
+The ids in `?chaos-fault=`, which may be there more than once, or `undefined`.
+
+### `shouldFail({ seed, id, probability })`
+
+The decision itself, as `true` or `false`. The same three values always give the same answer.
+
+## `react-chaos/experiment`
+
+### `runBlastRadius(app, options)`
+
+Crashes each part of `app` in turn, and resolves to a report. [The guide](/docs/blast-radius) starts with a test.
+
+| Option      | Meaning                                                                                             |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| `mount`     | Required. Mounts an element, and returns a function that unmounts it or an object with `unmount()`. |
+| `faults`    | More ids to break, besides those it finds.                                                          |
+| `quietMs`   | How long nothing may change before the app counts as settled. Default 50.                           |
+| `timeoutMs` | The longest one wait may take. Default 2000.                                                        |
+| `settle`    | Your own wait, in place of `quietMs`.                                                               |
+| `onRow`     | Called with each row as it finishes.                                                                |
+
+The report is plain data:
+
+<Sample file="api/report.ts" region="report" />
+
+### `formatBlastRadius(report)`
+
+The report as text, for a test's message or a log.
+
+## `react-chaos/gallery`
+
+It needs `react-dom` and a real browser. [The guide](/docs/disaster-gallery) has the options, the conditions and the kinds of finding.
+
+| Export                            | Does                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| `defineCase(Component, spec)`     | Describes one component: its `base` props, and which hold `text`, `images` or `data`. |
+| `fromStories(stories)`            | Makes cases from composed Storybook stories.                                          |
+| `runGallery(cases, options)`      | Runs every case under every condition, and resolves to a report.                      |
+| `formatGallery(report)`           | The report as text.                                                                   |
+| `<Gallery cases axe seed title>`  | The same checks live on a page.                                                       |
+| `readGalleryReplayFromLocation()` | What a replay link asks for: `seed`, `case` and `condition`.                          |
+| `CONDITIONS`                      | The twelve conditions, with a description of each.                                    |
+
+## `react-chaos/forms`
+
+It needs a real browser. [The guide](/docs/form-fuzz) has the options and the kinds of finding.
+
+| Export                   | Does                                                                    |
+| ------------------------ | ----------------------------------------------------------------------- |
+| `fuzzForm(options)`      | Runs the cases against a form and its schema, and resolves to a report. |
+| `formatFormFuzz(report)` | The report as text.                                                     |
+| `formFuzzCommands`       | The browser commands to register in your Vitest config.                 |
+| `vitestDriver(commands)` | Types through Playwright's keyboard, in a test.                         |
+| `pageDriver()`           | Types from inside a page, for a demo.                                   |

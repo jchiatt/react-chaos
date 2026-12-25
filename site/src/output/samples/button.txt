@@ -1,0 +1,13 @@
+Disaster gallery, seed "my-library": 1 cases × 12 conditions. 7 clean, 2 broken, 0 unreached, 3 n/a. 2 findings. NOT OK
+
+case \ condition  base  long-text  unbreakable  pseudo  emoji  rtl  empty  null-data  huge-data  img-404  narrow  font-200
+button            ✓     ✗1         ✗1           ✓       ✓      ✓    ✓      —          —          —        ✓       ✓
+
+✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable
+
+✗ button × long-text: clipped button: text needs 383×20, has 156×20
+    label = "Enregistrer les modifications et revenir au tableau de bord"
+    replay ?gallery-seed=my-library&gallery-case=button&gallery-condition=long-text
+✗ button × unbreakable: clipped button: text needs 419×20, has 156×20
+    label = "maximiliana.wolfeschlegelsteinhausen@kiln-ceramics.example"
+    replay ?gallery-seed=my-library&gallery-case=button&gallery-condition=unbreakable

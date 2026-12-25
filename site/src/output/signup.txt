@@ -1,0 +1,39 @@
+fuzzForm kiln-club · chromium 159 · playwright driver · 83 cases · 54 passed · 29 findings from 7 causes · NOT OK
+
+✗ name: maxlength=20 cuts text the schema allows (silent-rewrite, 4 cases)
+    name/markup  type "<b>Ann</b><img src=x onerror=alert(1)>" → "<b>Ann</b><img src=x"  schema ✓ "<b>Ann</b><img src=x"  form sent "<b>Ann</b><img src=x"
+      maxlength=20 cut "<b>Ann</b><img src=x onerror=alert(1)>" to "<b>Ann</b><img src=x" without a word, though the schema accepts all 38 characters
+    also: name/max-length, name/max-graphemes, name/maxlength-overflow
+
+✗ email: its error is not announced (unannounced-error, 7 cases)
+    email/quoted-local  type "\"ann lee\"@example.com"  schema ✗  form blocked, said "Enter your email."
+      the form refused "\"ann lee\"@example.com", but a screen reader would not hear why: missing aria-invalid="true" on the field and a link from the field to "Enter your email." (aria-describedby or aria-errormessage)
+    also: email/spaces, email/no-at, email/tab, email/zero-width, email/nbsp, email/empty
+
+✗ name: maxlength=20 splits characters (silent-rewrite, 1 case)
+    name/maxlength-zwj  insert "Annabelle Okonkwo👨‍👩‍👧‍👦" → "Annabelle Okonkwo👨‍"  schema ✓ "Annabelle Okonkwo👨‍"  form sent "Annabelle Okonkwo👨‍"
+      maxlength=20 cut "Annabelle Okonkwo👨‍👩‍👧‍👦" to "Annabelle Okonkwo👨‍", splitting a character in half, and the schema accepts the broken text
+
+✗ website: the schema accepts a URL that runs script (suspect-accept, 3 cases)
+    website/scheme-javascript-case  type "JaVaScRiPt:alert(document.domain)"  schema ✓ "JaVaScRiPt:alert(document.domain)"  form sent "JaVaScRiPt:alert(document.domain)"
+      the schema accepts a URL that runs script: "JaVaScRiPt:alert(document.domain)" parses as "JaVaScRiPt:alert(document.domain)"
+      shrunk to "JaVaScRiPt:"
+    also: website/scheme-javascript, website/scheme-data
+
+✗ email: the form submits values the schema refuses (ui-accepts-invalid, 6 cases)
+    email/no-tld  type "ann@localhost"  schema ✗  form sent "ann@localhost"
+      the schema refuses "ann@localhost" ("Enter an email address like ann@example.com."), but the form submitted it
+      shrunk to "n@o"
+    also: email/ip-domain, email/two-at, email/trailing-dot, email/double-dot, email/homoglyph
+
+✗ tip: the number input rewrites what it cannot read (silent-rewrite, 6 cases)
+    tip/locale-comma  type "1,5" → "15"  schema ✓ 15  form sent 15
+      the number input turned "1,5" into "15": as typed it is refused by the schema, as held it parses as 15, and the form said nothing
+    also: tip/hex, tip/nan, tip/overflow, tip/arabic-digits, tip/infinity
+
+✗ tip: the schema accepts a blank input as a number (suspect-accept, 2 cases)
+    tip/empty-number  type ""  schema ✓ 0  form sent 0
+      the schema accepts a blank input as a number: "" parses as 0
+    also: tip/blank-number
+
+replay: fuzzForm({ ..., only: ["name/markup","email/quoted-local","name/maxlength-zwj","website/scheme-javascript-case","email/no-tld","tip/locale-comma","tip/empty-number"] })
