@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "main": "../dist/forms.cjs",
+  "types": "../dist/forms.d.cts"
+}

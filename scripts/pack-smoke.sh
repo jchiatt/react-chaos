@@ -183,8 +183,23 @@ for (const [label, element] of Object.entries(cases)) {
 }
 JS
 
+# react-chaos/forms loads in Node from both formats (the Vitest config imports
+# its browser commands there), shares nothing with React, and refuses to fuzz
+# outside a browser.
+cat > forms.mjs <<'JS'
+import { formFuzzCommands, fuzzForm } from 'react-chaos/forms';
+const cjs = (await import('node:module')).createRequire(import.meta.url)('react-chaos/forms');
+if (cjs.fuzzForm !== fuzzForm) throw new Error('ESM and CJS forms differ');
+console.log('forms commands:', Object.keys(formFuzzCommands).join(', '));
+await fuzzForm({}).then(
+  () => { throw new Error('fuzzForm ran outside a browser'); },
+  (error) => console.log('forms in Node:', error.message),
+);
+JS
+
 node check.cjs
 node check.mjs
+node forms.mjs
 node mixed.mjs node
 node cost.cjs
 ROOT_JSDOM="$ROOT/node_modules/jsdom" node experiment.mjs
@@ -237,9 +252,25 @@ const cases = [
 export const report: Promise<GalleryReport> = runGallery(cases, { seed: 's', axe: undefined, onCell: (cell) => console.log(cell.status, cell.replay) });
 export const printed: Promise<string> = report.then(formatGallery);
 TS
+cat > forms.mts <<'TS'
+import { formatFormFuzz, fuzzForm, pageDriver, type FormFuzzReport, type StandardSchemaV1 } from 'react-chaos/forms';
+declare const schema: StandardSchemaV1;
+declare const form: HTMLFormElement;
+export const fuzzed: Promise<FormFuzzReport> = fuzzForm({
+  seed: 's',
+  schema,
+  form: () => form,
+  driver: pageDriver(),
+  valid: { email: 'ann@example.com' },
+  sent: () => undefined,
+  only: undefined,
+  allow: { website: ['scheme-data'] },
+});
+export const printed: Promise<string> = fuzzed.then(formatFormFuzz);
+TS
 cat > tsconfig.json <<'JSON'
 {
-  "files": ["types.tsx", "types.mts", "gallery.mts"],
+  "files": ["types.tsx", "types.mts", "gallery.mts", "forms.mts"],
   "compilerOptions": {
     "module": "nodenext",
     "jsx": "react-jsx",

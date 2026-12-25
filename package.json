@@ -52,13 +52,24 @@
         "default": "./dist/gallery.cjs"
       }
     },
+    "./forms": {
+      "import": {
+        "types": "./dist/forms.d.ts",
+        "default": "./dist/forms.js"
+      },
+      "require": {
+        "types": "./dist/forms.d.cts",
+        "default": "./dist/forms.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
   "files": [
     "dist",
     "experiment",
-    "gallery"
+    "gallery",
+    "forms"
   ],
   "scripts": {
     "build": "tsup && node scripts/esm-entry.mjs",
@@ -90,6 +101,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitest/browser-playwright": "^4.1.12",
+    "arktype": "^2.2.10",
     "axe-core": "^4.14.1",
     "jsdom": "^28.1.0",
     "playwright": "^1.65.2",
@@ -98,10 +110,13 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-error-boundary": "^6.1.6",
+    "react-hook-form": "^7.92.0",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
+    "valibot": "^1.5.0",
     "vite": "^8.4.0",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
   },
   "prettier": {
     "singleQuote": true
