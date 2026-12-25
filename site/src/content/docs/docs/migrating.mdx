@@ -13,10 +13,11 @@ A call such as `withChaos(Profile, 3, 'boom')` becomes this:
 
 | 0.1 and 1.0                                     | Since 2.0                                                                  |
 | ----------------------------------------------- | -------------------------------------------------------------------------- |
-| `import withChaos from 'react-chaos'`           | `import { withChaos } from 'react-chaos'`                                  |
+| `import withChaos from 'react-chaos'`           | `import { withChaos } from 'react-chaos'`. There is no default export      |
 | `withChaos(C, level, message, runInProduction)` | `withChaos(C, { level, message, enabled })`                                |
 | On in development, off in production            | Off everywhere until `enabled` is set, on a `ChaosProvider` or on the part |
-| `runInProduction: true`                         | `enabled: true`                                                            |
+| `runInProduction: true`                         | `enabled: true`, or `<ChaosProvider enabled>`                              |
+| A warning on each wrap in production            | No warning                                                                 |
 | A new coin flip on every render                 | One decision for each seed and `id`                                        |
 | Level 10 meant 95%                              | Level 10 means 100%, and each level is exactly `level / 10`                |
 | Throws `Error`                                  | Throws `ChaosError`, with `seed`, `id` and `probability`                   |
@@ -25,3 +26,9 @@ A call such as `withChaos(Profile, 3, 'boom')` becomes this:
 React 18 or 19 is needed.
 
 From 2.0 to 2.1 nothing in your code has to change.
+
+## Why level 5 failed less than half the time
+
+When a component throws, React renders it once more before it shows a fallback. Version 0.1 tossed a new coin on every render, so the second try often went well and nobody saw the first. A component on its own at level 5 showed its fallback about 24% of the time, and not 50%. In StrictMode, which renders twice in development, it was about 56%.
+
+Now the seed decides, and every render of a component gets the same answer. The share that fails is the probability you asked for.

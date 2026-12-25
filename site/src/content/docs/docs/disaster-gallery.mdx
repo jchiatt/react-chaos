@@ -46,7 +46,7 @@ Now the test passes. It has two minutes because Vitest stops a browser test afte
   title="gallery.cases.tsx"
 />
 
-Do you have Storybook stories? `fromStories` makes the cases from them. A text argument becomes a text slot, an array becomes data, and an image address becomes an image, unless a story's `parameters.chaos.gallery` says otherwise:
+Do you have Storybook stories? `fromStories` makes the cases from them. An argument that reads like text becomes a text slot, an array becomes data, and an image address becomes an image, unless a story's `parameters.chaos.gallery` says otherwise:
 
 <Sample file="disaster-gallery/stories.tsx" title="gallery.cases.tsx" />
 
@@ -66,7 +66,7 @@ Install `axe-core` and pass it as `axe` to have every cell checked for accessibi
   label="Disaster Gallery of the design system"
 />
 
-The badge fails contrast in its normal state, so it counts once, under `base`. The other columns show the same fault without a number.
+The badge fails contrast in its normal state, so it counts once, under `base`. The other columns show the same fault without a number. With the seven bugs fixed, the same table has 67 clean cells and no findings.
 
 ## The twelve conditions
 
@@ -79,13 +79,13 @@ The badge fails contrast in its normal state, so it counts once, under `base`. T
 | `emoji`       | Families, skin tones and flags around the text.                                                                                      |
 | `rtl`         | Arabic or Hebrew, some mixed with Latin, in a right-to-left container.                                                               |
 | `empty`       | No text, no rows, no image.                                                                                                          |
-| `null-data`   | Rows with fields that are `null`.                                                                                                    |
+| `null-data`   | Rows with fields that are `null`. [Which ones](#what-happens-to-rows).                                                               |
 | `huge-data`   | 500 rows.                                                                                                                            |
 | `img-404`     | Images that do not load.                                                                                                             |
 | `narrow`      | Half the width, at most 320 px.                                                                                                      |
 | `font-200`    | Text twice the size.                                                                                                                 |
 
-A dash in the report means a condition does not apply, such as an image condition for a component with no image. The seed picks which long string each slot gets, so the same seed gives the same content.
+A dash in the report means a condition does not apply, such as an image condition for a component with no image. The seed picks which long string each slot gets, so the same seed gives the same content. In the same browser with the same fonts, it also finds the same things.
 
 ## What it finds
 
@@ -101,9 +101,9 @@ A dash in the report means a condition does not apply, such as an image conditio
 | `console-error`     | The component logged an error as it mounted, such as React's warning about a duplicate key.                           |
 | `axe`               | An accessibility rule is broken, if you passed `axe`.                                                                 |
 
-If something is meant to be that way, put `data-chaos-allow="clipped"` on the element, with the kinds to allow, or without any to allow all.
+If something is meant to be that way, put `data-chaos-allow="clipped"` on the element, with the kinds to allow and a space between them, or without any to allow all. It goes for everything inside the element too.
 
-A cell marked `?` is unreached. The value never got to the screen, or the cell had not settled in time. It proves nothing, so the report is not `ok`.
+A cell marked `?` is unreached. The value never [got to the screen](#what-counts-as-on-the-screen), or the cell had not settled in time. It proves nothing, so the report is not `ok`.
 
 ## Options
 
@@ -126,6 +126,58 @@ A cell marked `?` is unreached. The value never got to the screen, or the cell h
 - **It cannot run in jsdom**, which has no layout. It says so and does not pass.
 - **Widths depend on fonts.** Bundle the font your components use, and run it in one browser build, or a finding on the edge can differ from machine to machine.
 - **`font-200` only reaches text sized in `em` or `%`.** Text in `px` or `rem` cannot grow this way, and its cell is unreached.
-- **It does not emulate forced colours or slow images**, and does not measure layout shift.
+- **It does not emulate forced colours or slow images**, and does not measure layout shift. A page cannot do that to itself. It takes a hook in the browser.
 - **React warns once for each component on a page.** Run it on a fresh page to be sure of every `console-error`. Vitest gives each test file its own.
+- **`<Gallery>` measures each cell where it stands.** The page around it must not cut it off or cover it while it runs.
 - **It does not know what looks good.** It finds what is cut off, on top of something else, or gone.
+
+## How a cell is judged
+
+You do not need this to use the gallery. It is for the day a finding, or a missing one, surprises you.
+
+### What happens to rows
+
+The text conditions reach the text in your rows as well. They leave ids and addresses alone, so that keys and links stay valid.
+
+- **`null-data`** sets each field to `null` in every other row that has a value for it, or in the only one that does. Ids are kept. A single row keeps its ids and nothing else.
+- **`huge-data`** repeats your rows until there are 500, and changes the ids so that each is still its own.
+
+Does a component show only some of its rows? Give it one sample row. With more, a field may be `null` only in a row that is never shown.
+
+A condition that would change nothing does not apply, and gets a dash. That goes for a text condition when the rows hold only numbers, and for `null-data` when they hold only ids.
+
+### What happens to the rest
+
+- **`empty`** gives `''` for text and `[]` for rows.
+- **`pseudo`** turns `Save draft` into `[Şȧȧṽḗḗ ḓřȧȧƒŧ]`.
+- **`img-404`** uses an image that cannot be decoded, so it fails at once and without a network.
+- **`font-200`** doubles the font size of the container, and compares each piece of text with the same piece in the `base` cell. Text that did not grow makes the cell unreached, and the report names it.
+
+### What counts as on the screen
+
+A cell is only judged if the awkward value got there. That catches a misspelt slot, and a component that ignores a prop. A value counts when it is:
+
+- text that is drawn,
+- the `title`, `aria-label`, `alt` or `placeholder` of an element that is drawn, or the value of a form field, or
+- an image address that the browser really used. If it took another one from `srcset`, the image was never tried.
+
+Hidden elements do not count.
+
+A cell has settled when its fonts and images have loaded and nothing in it has changed for `quietMs`. If that takes longer than `timeoutMs`, the cell is unreached, because the layout it measured may not be the last one.
+
+### What it lets pass
+
+All measurements allow 1 px for rounding. Text that is cut off at the top or the bottom counts only when more than a quarter of a line is gone, so a tight line height is not a finding. Elements that are there for screen readers only are skipped. For the rest it depends on the kind:
+
+- **`clipped`** is only about text. A photo that is cropped is fine. `overflow: clip` counts as well as `hidden`.
+- **`truncated`** includes text that your own code cut, such as "Maximiliana Wolf…".
+- **`overflow`** looks at boxes you can see: those with a background, a border or a shadow.
+- **`escapes-container`** skips positioned elements, and everything inside something that scrolls.
+- **`overlap`** compares what is left after clipping, so a name with an ellipsis next to a badge is fine. A tooltip, dialog, menu or popover with a solid background may cover the page. Text that collides inside one still counts. Text in an SVG counts too.
+- **`broken-image`** wants something in the image's place. Hide the image, remove it, or give it `alt=""` with initials behind it, and it is fine. An image without an address is broken too.
+- **`crash`** shows the error in its cell, and the other cells still run.
+- **`console-error`** listens while the cell mounts: its first render and the effects of that. What is logged later, from a timer or another cell, goes to the console as always.
+
+### The report as data
+
+`runGallery` resolves to plain data. `cells` has every cell, with its status, the values it got, its findings and the stack of a crash. A finding has a selector, a box measured from the corner of the cell, a detail and a replay link. `findings` lists each finding once: one that `base` has already is left out of the other columns. `problems` is for mistakes in the cases, and `summary` has the counts.

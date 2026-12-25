@@ -25,6 +25,8 @@ The recommendations can go without anyone minding. The card field and the Pay bu
 
 A fallback says only what it knows. This one cannot tell whether a payment went through before the crash, so it does not say that nobody was charged.
 
+A boundary keeps its fallback until it is reset. If your page can change the seed without a reload, give the boundary `resetKeys={[seed]}`, and it tries again when the seed changes.
+
 ## Check your own page
 
 1. Write down what should survive what. "If the recommendations fail, checkout still works. The card field and the Pay button fail together."

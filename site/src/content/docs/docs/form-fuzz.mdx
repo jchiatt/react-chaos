@@ -55,7 +55,7 @@ Each ✗ is one cause: the bug to fix. Below it is one case that shows it, and `
 - `schema ✓ 15` is what the schema made of that.
 - `form sent 15` is what the form did.
 
-`only: ['tip/locale-comma']` runs one case again. The report ends with such a line for every cause.
+`only: ['tip/locale-comma']` runs one case again. The report ends with such a line, with one case for every cause.
 
 [This signup form](/examples/signup) has four bugs planted in it. Its report has seven causes, and this is one:
 
@@ -66,13 +66,15 @@ Each ✗ is one cause: the bug to fix. Below it is one case that shows it, and `
   label="One cause in the signup form"
 />
 
+With the four bugs fixed, all 77 cases pass in Chromium and in Firefox. That takes about 20 seconds in each.
+
 ## What it finds
 
 | Kind                 | Means                                                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `silent-rewrite`     | The browser changed the input, it matters to the schema, and the form said nothing.                           |
 | `ui-accepts-invalid` | The schema refuses the value, and the form sent it.                                                           |
-| `ui-rejects-valid`   | The schema accepts the value, and the form refused it or marked it invalid.                                   |
+| `ui-rejects-valid`   | The schema accepts the value, and the form refused it, or marked it invalid and sent it all the same.         |
 | `unannounced-error`  | The form refused, and a screen reader would not hear why.                                                     |
 | `payload-mismatch`   | What was sent differs from what the schema made.                                                              |
 | `crash`              | The form threw, or an error boundary took its place.                                                          |
@@ -92,13 +94,13 @@ A field it cannot drive is `unreached`, and the report is not `ok` until you put
 | `form`    | Required. The `<form>`, or a function that returns it when `reset` replaces it.         |
 | `valid`   | Required. A valid value for every field, as a person types it.                          |
 | `sent`    | Required. Returns the last thing sent. A new submission has to return a new object.     |
-| `reset`   | Puts the form back to its first render before each case.                                |
+| `reset`   | Puts the form back to its first render before each case. A new `key` does it.           |
 | `budget`  | Runs at most this many cases, chosen by the seed.                                       |
 | `only`    | Runs only these cases.                                                                  |
-| `ignore`  | Fields to leave alone.                                                                  |
+| `ignore`  | Fields to leave alone: not typed into, not unreached, not compared in what is sent.     |
 | `payload` | `'parsed'` by default: the form sends what the schema made. `'raw'`: it sends the text. |
 | `fields`  | CSS selectors for fields whose input has no matching `name`.                            |
-| `allow`   | Suspects to accept, for each field.                                                     |
+| `allow`   | Suspects to accept, for each field: by the case, by its tag, or by the kind of suspect. |
 | `input`   | Turns the form's text into what the schema takes, if the form converts it first.        |
 | `submit`  | A selector for the submit button. By default the form's first.                          |
 | `settle`  | Your own wait after each action. By default two animation frames.                       |
@@ -107,9 +109,9 @@ A field it cannot drive is `unreached`, and the report is not `ok` until you put
 
 ## Why not `userEvent`
 
-Vitest's `userEvent.type` types an emoji as two broken halves in Chromium, and reads `{` and `[` as the names of keys. `formFuzzCommands` drive Playwright's keyboard instead, so the form gets what a person's keyboard gives it.
+Vitest's `userEvent.type` types an emoji as two broken halves in Chromium, and reads `{` and `[` as the names of keys, so `{x}[y]` arrives as `xUnknown`. `formFuzzCommands` drive Playwright's keyboard instead, so the form gets what a person's keyboard gives it.
 
-`pageDriver()` runs inside a page, for a demo or to replay a case. It sends no key events, so a field that filters keys behaves differently. Use `vitestDriver` in tests.
+`pageDriver()` runs inside a page, for a demo or to replay a case. It types through the browser's own editing, so `maxlength` and the clean-up of numbers and email addresses work as they do for a person. A test holds its report on a form with bugs against that of the other driver, in Chromium and Firefox. It sends no key events, so a field that filters keys behaves differently. Use `vitestDriver` in tests.
 
 ## What it cannot do
 
@@ -117,6 +119,82 @@ Vitest's `userEvent.type` types an emoji as two broken halves in Chromium, and r
 - **It does not test your server.** It compares the form with a schema in the browser.
 - **It does not paste.** It inserts text at once, but an `onPaste` handler does not hear it.
 - **It does not run in jsdom or happy-dom**, which do not rewrite input the way browsers do.
-- **Browsers differ.** The report names the one it ran in. Use more than one.
-- **Some schemas say nothing about their limits**, such as those of Zod 3 or plain Valibot. The fuzzer still runs, without lengths and ranges to aim at, and its `notes` say so.
-- **A form inside a `<dialog>`, sent with `method="dialog"`, does not close it during a run.**
+- **Browsers differ**, and so do their versions. The report names the one it ran in. Use more than one.
+- **Some schemas say nothing about their limits**, such as those of Zod 3 or plain Valibot. The fuzzer still runs. It takes the fields from `valid` and has no lengths and ranges to aim at, and its `notes` say so.
+- **It types no value longer than 10,000 characters.** If your schema or a `maxlength` allows more, the cases at that limit are left out, and `notes` lists them.
+- **A form with `method="dialog"` does not close its dialog during a run**, not even one that has nothing to do with the form you test. If it is the form you test, it is reported as one the browser would have sent itself.
+
+## What browsers and Zod do by themselves
+
+You need no mistake of your own for a form to go wrong. This is Zod 4.6.7 as it comes, in Chromium and Firefox:
+
+| A person enters                          | The field holds                      | Zod says                                                    | So                                         |
+| ---------------------------------------- | ------------------------------------ | ----------------------------------------------------------- | ------------------------------------------ |
+| `1,5` in a number input                  | `15` in Chromium, nothing in Firefox | `z.coerce.number()` makes it 15, or 0                       | A tip of 1.5 is sent as 15, or as 0.       |
+| nothing in a number input                | nothing                              | `z.coerce.number()` makes it 0                              | An amount that is required becomes 0.      |
+| `Ann👨‍👩‍👧‍👦` in an input with `maxlength="6"` | `Ann👨‍`: the family is cut in two   | `z.string().max(40)` accepts it                             | A broken character is saved.               |
+| a zero-width space                       | a zero-width space                   | `z.string().trim().min(1)` accepts it. `.trim()` leaves it. | A name that is required is blank.          |
+| `javascript:alert(1)`                    | the same                             | `z.url()` accepts it                                        | The link runs a script when it is pressed. |
+
+React 19 blocks a `javascript:` address in `href`. An email or a page that something else renders may not.
+
+## How a case is judged
+
+You do not need this to use the fuzzer. It is for the day a finding, or a missing one, surprises you.
+
+The values come from a fixed list: blanks, emoji, characters that turn the direction of text around, letters that look like others, numbers and dates in the formats of other countries, kinds of address and shapes of email. The lengths and limits come from your schema. A case takes about a quarter of a second.
+
+### First, a form with nothing wrong
+
+It fills every field with `valid`, leaves the last one, and submits. The schema has to accept that, no field may be marked invalid, the submit button has to be enabled, and the form has to send what it should. If not, the report says what is wrong, and no case runs.
+
+### Then one value in one field
+
+For each case it resets the form, fills in `valid` again, and enters one awkward value into one field. Most are typed key by key. Line breaks, invisible characters and very long texts are inserted at once, the way an input method (IME) does it. Dates are filled in whole. Then it leaves the field with Tab, reads what the field holds, and submits.
+
+### What the schema says
+
+It is asked twice about the whole form: with the text as it was entered, and with what the field holds. Any issue counts as a refusal, also one that the schema files under another field, such as the second of two passwords.
+
+### What counts as the form refusing
+
+Any of these:
+
+- The field, or a field that the schema's issues name, has `aria-invalid`.
+- The browser's own validation refuses the value.
+- The submit button is disabled. The fuzzer does not click it then.
+- The form sends nothing when it is submitted.
+
+A form that refuses also has to say why, so that a screen reader hears it. The browser's own message does that. Otherwise the field needs `aria-invalid`, and the error text has to be linked to it with `aria-describedby` or `aria-errormessage`, or be in a live region. If not, it is an `unannounced-error`.
+
+### What it compares in what you send
+
+Every key, and not only the field that changed. So it also finds a form that spoils one field when you edit another, one that leaves a key out, and one that sends a key too many, such as a forgotten `debugValue`. A key that is `undefined` counts as not there, as in JSON. `ignore` leaves a key out.
+
+What you send is compared with what the schema made of the form, or with the form's text if you pass `payload: 'raw'`. The fuzzer does not guess which one you meant.
+
+### Rewrites that are not findings
+
+Browsers change some input on purpose and keep its meaning. An input of one line drops line breaks. An email field trims spaces. Chromium writes the domain of an email address in ASCII, as punycode. Firefox reads Arabic digits as the digits they are. None of these is a finding, except in a password, where every character matters.
+
+### What is almost always a mistake to accept
+
+These are the suspects: blank text where the schema refuses an empty one, `""` as 0, an address that starts with `javascript:` or `data:`, a hexadecimal number, `Infinity`, and a date that does not exist.
+
+### When the report is `ok`
+
+When there are no problems, no findings, no cases that were skipped and no fields that are `unreached`. A `<select>`, a checkbox and a field that is not on the page are all `unreached`.
+
+`report.causes` has the bugs to fix, and `report.findings` has every case that shows one. Two crashes with different errors are two causes.
+
+### Seeds and shorter inputs
+
+A case has a name that stays the same: the field, a slash and a tag. The seed decides the order, so the same seed runs the same cases in the same order, and `budget` takes the first of them.
+
+When a long input shows a new cause, the fuzzer deletes characters for as long as the same cause still shows, half of them first. `JaVaScRiPt:alert(document.domain)` ends as `JaVaScRiPt:`. It does not do that for a cut by `maxlength` or for an `unannounced-error`, since any input that is long or wrong enough shows those.
+
+### Why the page stays where it is
+
+Your handlers get each submit event as always, and nobody has cancelled it before them. So React 19 actions work, and so does code that looks at `defaultPrevented`. If nobody has cancelled it after them, the fuzzer does. It also does so the moment a handler stops the event from going further, and `form.submit()` does nothing during a run.
+
+A form that the browser would have sent itself is a problem in the report, and nothing is sent. Runs may overlap: they share this guard, and the last one takes it away.

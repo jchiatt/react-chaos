@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
 import {
   Component,
@@ -524,12 +525,14 @@ describe('formatBlastRadius', () => {
 });
 
 describe('the README example', () => {
-  // README.md, "Measuring the blast radius", prints this table for its
-  // checkout with the card input inside a boundary of its own. Keep the two
-  // in step.
+  // README.md, "Measuring the blast radius", shows this report for a shop with
+  // the card input inside a boundary of its own.
   test('prints the table the README shows', async () => {
     const report = await sweep(<Shop bug="half-form" />);
-    expect(formatBlastRadius(report)).toBe(
+    const printed = formatBlastRadius(report);
+    const readme = readFileSync('README.md', 'utf8').replace(/\r\n/g, '\n');
+    expect(readme).toContain(printed);
+    expect(printed).toBe(
       [
         'Blast radius: 2 of 3 faults contained, 1 violated, 0 escaped, 0 unreached. NOT OK',
         '',

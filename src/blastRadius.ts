@@ -126,7 +126,8 @@ class ExperimentRoot extends Component<
  * fault's site fail, waits again, and records which regions survived.
  *
  * Pass the app with or without your own `ChaosProvider`: the sweep turns every
- * site on and decides which one fails. The README states the exact rules.
+ * site on and decides which one fails. The exact rules are at
+ * https://reactchaos.dev/docs/blast-radius#how-a-sweep-decides.
  */
 export async function runBlastRadius(
   app: ReactElement,

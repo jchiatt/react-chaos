@@ -4,7 +4,7 @@
 
 Kiln is a small ceramics shop with a header, a product, reviews, a bag, a checkout and recommendations. Six of its parts are chaos sites (`avatar`, `product`, `reviews`, `cart-items`, `card-input` and `recommendations`), every part users care about is a `<SteadyState>` region, and two error-boundary mistakes are planted in it. react-chaos finds both without being told where they are.
 
-It shows `runBlastRadius` from `react-chaos/experiment`, which ships in react-chaos 2.1 and later. [Measuring the blast radius](../../README.md#measuring-the-blast-radius) in the main README explains the API, the hypothesis and the report.
+It shows `runBlastRadius` from `react-chaos/experiment`, which ships in react-chaos 2.1 and later. The [blast radius guide](https://reactchaos.dev/docs/blast-radius) explains the API, the hypothesis and the report.
 
 ## Run it
 
