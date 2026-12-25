@@ -11,7 +11,8 @@ import type { ComponentType, ReactNode } from 'react';
  * - `emoji`: multi-code-point emoji around the text.
  * - `rtl`: right-to-left text in a `dir="rtl"` container.
  * - `empty`: `''` for text, `[]` for data, no image.
- * - `null-data`: rows of every data slot with half their fields `null`.
+ * - `null-data`: each field of a data slot's rows `null` in at least one row;
+ *   ids are kept.
  * - `huge-data`: 500 rows in every data slot.
  * - `img-404`: every image slot points at an image that fails to load.
  * - `narrow`: the container at half its width, at most 320 px.

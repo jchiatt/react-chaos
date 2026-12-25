@@ -31,19 +31,33 @@ describe('shouldFail', () => {
     },
   );
 
-  test.each([
-    ['a numeric string', '1'],
-    ['a boolean', true],
-    ['null', null],
-  ])('throws a RangeError for %s probability', (_label, probability) => {
-    expect(() =>
-      shouldFail({
-        seed: 's',
-        id: 'x',
-        probability: probability as unknown as number,
-      }),
-    ).toThrow(RangeError);
+  // From plain JavaScript a probability may be any type. 2.0.0 took what
+  // compares as 0 to 1 and refused the rest, so every 2.x release must too.
+  const fromJs = (probability: unknown, id = 'x') =>
+    shouldFail({ seed: 's', id, probability: probability as number });
+
+  test('decides a numeric string as its number, as 2.0.0 did', () => {
+    for (const p of [0, 0.1, 0.5, 0.9, 1])
+      for (const id of ids.slice(0, 200))
+        expect(fromJs(String(p), id)).toBe(fromJs(p, id));
   });
+
+  test.each([
+    [true, true],
+    [false, false],
+    [null, false],
+    ['', false],
+  ])('probability %j always decides %s, as in 2.0.0', (probability, fails) => {
+    for (const id of ids.slice(0, 200))
+      expect(fromJs(probability, id)).toBe(fails);
+  });
+
+  test.each(['abc', '1.5', '-0.1', '50%', undefined, {}])(
+    'throws a RangeError for %j, as 2.0.0 did',
+    (probability) => {
+      expect(() => fromJs(probability)).toThrow(RangeError);
+    },
+  );
 
   test.each([0.1, 0.3, 0.5, 0.9])(
     'fails about %s of ids across many ids',

@@ -185,6 +185,53 @@ describe('runGallery', () => {
     );
   });
 
+  test('one sample row is enough for null-data to catch a component that reads a null name', async () => {
+    type Rows = { rows: { id: string; name: string | null }[] };
+    const Names = ({ rows }: Rows) => (
+      <ul style={font}>
+        {rows.map((row) => (
+          <li key={row.id}>{row.name!.toUpperCase()}</li>
+        ))}
+      </ul>
+    );
+    // Shows its first row only.
+    const Featured = ({ rows }: Rows) => (
+      <p style={font}>{rows[0]!.name!.toUpperCase()}</p>
+    );
+    // Handles a missing name, and insists on the ids it was given.
+    const Safe = ({ rows }: Rows) => (
+      <ul style={font}>
+        {rows.map((row) => {
+          if (row.id !== ID) throw new Error(`unknown id ${row.id}`);
+          return <li key={row.id}>{row.name ?? '—'}</li>;
+        })}
+      </ul>
+    );
+    // Never shows its rows, so there is nothing to say about null in them.
+    const Deaf = (_: Rows) => <p style={font}>Members</p>;
+    const ID = '6f1c1f0e-3b0a-4f0e-9c56-0d0f6f6b8a11';
+    const cases = Object.entries({ Names, Featured, Safe, Deaf }).map(
+      ([id, component]) =>
+        defineCase(component, {
+          id,
+          base: { rows: [{ id: ID, name: 'Ann' }] },
+          data: ['rows'],
+        }),
+    );
+    const report = await runGallery(cases, { conditions: ['null-data'] });
+    const crash = expect.stringMatching(/^rendering threw: TypeError: .*null/);
+    expect(
+      report.cells
+        .filter((cell) => cell.condition === 'null-data')
+        .map((c) => [c.case, c.status, ...c.findings.map((f) => f.detail)]),
+    ).toEqual([
+      ['Names', 'broken', crash],
+      ['Featured', 'broken', crash],
+      ['Safe', 'clean'],
+      ['Deaf', 'unreached'],
+    ]);
+  });
+
   test('console.error while a cell renders is a finding', async () => {
     function List({ rows }: { rows: { name: string }[] }) {
       return (

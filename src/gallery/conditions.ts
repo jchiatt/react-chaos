@@ -36,7 +36,7 @@ export const CONDITIONS: readonly ConditionInfo[] = [
   { id: 'emoji', label: 'emoji', description: 'ZWJ families, skin tones and flags.' },
   { id: 'rtl', label: 'rtl', description: 'Arabic and Hebrew text in a dir="rtl" container.' },
   { id: 'empty', label: 'empty', description: 'Empty text, no rows, no image.' },
-  { id: 'null-data', label: 'null data', description: 'Half the fields of every row are null.' },
+  { id: 'null-data', label: 'null data', description: 'Every field is null in some row; ids are kept.' },
   { id: 'huge-data', label: '500 rows', description: '500 rows in every data slot.' },
   { id: 'img-404', label: 'image 404', description: 'Every image fails to load.' },
   { id: 'narrow', label: 'narrow', description: 'The container at half width, at most 320 px.' },
@@ -79,7 +79,13 @@ const TEXT_CONDITIONS = new Set<ConditionId>([
   'rtl',
 ]);
 
-/** Keys of a row that are identifiers, not shown text: kept unique, never made hostile. */
+/** Conditions that change the container, whatever the case's slots hold. */
+const CONTAINER_CONDITIONS = new Set<ConditionId>([
+  'rtl',
+  'narrow',
+  'font-200',
+]);
+
 /** Keys that identify a row: kept unique when rows repeat, kept when others are nulled. */
 const IDENTITY_KEY = /^(id|key|uuid|guid|_id)$|Id$/;
 /** Keys that are not shown text: identities and resource URLs. Never made hostile. */
@@ -96,31 +102,7 @@ export function planCell(
   const values: Record<string, string> = {};
   const expect: CellPlan['expect'] = [];
   const rng = (slot: string) => random(seed, caseDef.id, condition, slot);
-  const hasText = caseDef.text.length > 0;
-  const hasData = caseDef.data.some((slot) => isRows(caseDef.base[slot]));
-  // Text conditions reach rows only through their string fields.
-  const hasRowText = caseDef.data.some((slot) => {
-    const rows = caseDef.base[slot];
-    return isRows(rows) && visibleStrings(rows, false) !== null;
-  });
   const textual = TEXT_CONDITIONS.has(condition);
-
-  let applies = !caseDef.skip.includes(condition);
-  if (
-    condition === 'base' ||
-    condition === 'narrow' ||
-    condition === 'font-200'
-  ) {
-    // Always meaningful.
-  } else if (condition === 'rtl') {
-    // `dir` alone can break a layout, so rtl applies with no slots too.
-  } else if (textual) applies &&= hasText || hasRowText;
-  else if (condition === 'empty')
-    applies &&= hasText || caseDef.images.length > 0 || caseDef.data.length > 0;
-  else if (condition === 'null-data' || condition === 'huge-data')
-    applies &&= hasData;
-  else if (condition === 'img-404') applies &&= caseDef.images.length > 0;
-  if (condition === 'base') applies = true;
 
   for (const slot of caseDef.text) {
     const base = caseDef.base[slot];
@@ -152,7 +134,7 @@ export function planCell(
     }
     let rows: unknown[] = base;
     if (condition === 'empty') rows = [];
-    else if (condition === 'null-data') rows = base.map(halfNull);
+    else if (condition === 'null-data') rows = withNulls(base);
     else if (condition === 'huge-data')
       rows = Array.from({ length: 500 }, (_, i) => cycleRow(base, i));
     else if (textual) {
@@ -171,6 +153,16 @@ export function planCell(
     });
   }
 
+  // A condition on the slots applies only if it changed one: a cell that
+  // renders what base does would be a pass that tested nothing. The others
+  // change the container (`dir` alone can break a layout).
+  const applies =
+    condition === 'base' ||
+    (!caseDef.skip.includes(condition) &&
+      (CONTAINER_CONDITIONS.has(condition) ||
+        [...caseDef.text, ...caseDef.images, ...caseDef.data].some(
+          (slot) => !sameValue(props[slot], caseDef.base[slot]),
+        )));
   const width =
     condition === 'narrow'
       ? Math.min(320, Math.round(caseDef.width / 2))
@@ -213,21 +205,67 @@ function isRows(value: unknown): value is unknown[] {
   return Array.isArray(value) && value.length > 0;
 }
 
-/** Nulls every other field, alternating by row, so each field is null in half the rows. */
-function halfNull(row: unknown, index: number): unknown {
-  if (row === null || typeof row !== 'object' || Array.isArray(row))
-    return index % 2 === 0 ? null : row;
-  const out: Record<string, unknown> = {};
-  Object.entries(row).forEach(([key, value], j) => {
-    out[key] = IDENTITY_KEY.test(key) || (index + j) % 2 === 1 ? value : null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Whether a slot holds what it did: the same value, or rows with the same fields. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  return (
+    a.length === b.length &&
+    a.every((row, i) => {
+      const other: unknown = b[i];
+      return isRecord(row) && isRecord(other)
+        ? Object.keys(row).every((key) => Object.is(row[key], other[key]))
+        : Object.is(row, other);
+    })
+  );
+}
+
+/**
+ * The rows with each field null in every other row that has a value for it,
+ * or in the only one that does. Ids are kept, and no row is added: a copy
+ * would need an id made up for it, and a component that shows one row would
+ * never show the copy. So a single row keeps its ids and nothing else.
+ */
+function withNulls(base: unknown[]): unknown[] {
+  // A row that is a plain value counts as one field, with no name.
+  const fields = (row: unknown): [string, unknown][] =>
+    isRecord(row) ? Object.entries(row) : [['', row]];
+  const canNull = (key: string, value: unknown) =>
+    value !== null && value !== undefined && !IDENTITY_KEY.test(key);
+
+  const places = new Map<string, number>();
+  const counts = new Map<string, number>();
+  for (const row of base)
+    for (const [key, value] of fields(row)) {
+      if (!places.has(key)) places.set(key, places.size);
+      if (canNull(key, value)) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+  const seen = new Map<string, number>();
+  const next = (key: string, value: unknown) => {
+    if (!canNull(key, value)) return value;
+    const nth = seen.get(key) ?? 0;
+    seen.set(key, nth + 1);
+    return counts.get(key) === 1 || (nth + places.get(key)!) % 2 === 0
+      ? null
+      : value;
+  };
+  return base.map((row) => {
+    if (!isRecord(row)) return next('', row);
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(row)) out[key] = next(key, value);
+    return out;
   });
-  return out;
 }
 
 /** Row `index` of 500: the base rows over and over, with ids kept unique. */
 function cycleRow(base: unknown[], index: number): unknown {
   const row = base[index % base.length];
-  if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
+  if (!isRecord(row)) return row;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
     out[key] = !IDENTITY_KEY.test(key)
@@ -243,7 +281,7 @@ function cycleRow(base: unknown[], index: number): unknown {
 
 function mapStrings(row: unknown, fn: (text: string) => string): unknown {
   if (typeof row === 'string') return fn(row);
-  if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
+  if (!isRecord(row)) return row;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row))
     out[key] =
@@ -254,14 +292,14 @@ function mapStrings(row: unknown, fn: (text: string) => string): unknown {
 }
 
 /**
- * Up to 40 values from the rows that a component would show: strings, and
- * finite numbers when `numbers` is true. Identity and URL fields are left out.
+ * Up to 40 values from the rows that a component would show: strings and
+ * finite numbers. Identity and URL fields are left out.
  */
-function visibleStrings(rows: unknown[], numbers = true): string[] | null {
+function visibleStrings(rows: unknown[]): string[] | null {
   const out: string[] = [];
   const take = (value: unknown) => {
     if (typeof value === 'string' && value) out.push(value);
-    else if (numbers && typeof value === 'number' && Number.isFinite(value))
+    else if (typeof value === 'number' && Number.isFinite(value))
       out.push(String(value));
   };
   for (const row of rows.slice(0, 20)) {

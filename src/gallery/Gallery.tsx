@@ -65,6 +65,15 @@ function exclusive<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/**
+ * Unmounts a measured cell in its turn. React refuses to unmount a root from
+ * an effect's cleanup and logs an error; waiting in line also means the next
+ * cell is not mounted until this one is off the page.
+ */
+function retire(cell: MountedCell): void {
+  void exclusive(async () => cell.unmount());
+}
+
 const key = (caseId: string, condition: string) =>
   `${caseId}\u0000${condition}`;
 
@@ -167,7 +176,7 @@ export function Gallery({
     );
     return () => {
       controller.abort(new Error('gallery re-run'));
-      for (const cell of mounted) cell.unmount();
+      mounted.forEach(retire);
     };
     // `options` other than these are read at run time, so a new object each render does not re-run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -554,7 +563,7 @@ function FocusPanel({
     }).catch((e: unknown) => !cancelled && setError(String(e)));
     return () => {
       cancelled = true;
-      mounted?.unmount();
+      if (mounted) retire(mounted);
     };
   }, [caseDef, focus.condition, seed, replays, ready, base, needsBase]);
 
