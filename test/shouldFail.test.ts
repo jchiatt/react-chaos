@@ -31,6 +31,20 @@ describe('shouldFail', () => {
     },
   );
 
+  test.each([
+    ['a numeric string', '1'],
+    ['a boolean', true],
+    ['null', null],
+  ])('throws a RangeError for %s probability', (_label, probability) => {
+    expect(() =>
+      shouldFail({
+        seed: 's',
+        id: 'x',
+        probability: probability as unknown as number,
+      }),
+    ).toThrow(RangeError);
+  });
+
   test.each([0.1, 0.3, 0.5, 0.9])(
     'fails about %s of ids across many ids',
     (probability) => {

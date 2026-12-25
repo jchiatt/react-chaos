@@ -17,8 +17,11 @@ export function shouldFail({
   id,
   probability,
 }: ShouldFailInput): boolean {
-  // `!(… && …)` also catches NaN, which every comparison rejects.
-  if (!(probability >= 0 && probability <= 1)) {
+  // Reject non-numbers at runtime and catch NaN, which every comparison rejects.
+  if (
+    typeof probability !== 'number' ||
+    !(probability >= 0 && probability <= 1)
+  ) {
     throw new RangeError(
       `react-chaos: "${id}" needs probability 0 to 1 (or level 0 to 10), got ${probability}.`,
     );
