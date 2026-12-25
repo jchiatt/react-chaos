@@ -290,6 +290,66 @@ describe('the thrown error', () => {
     },
   );
 
+  // Plain JavaScript has no types to stop `probability="0.5"`. What 2.0.0 made
+  // of each value holds for every 2.x release, wherever the value is given.
+  test.each<[string, object, number]>([
+    ['probability="0.5"', { probability: '0.5' }, 0.5],
+    ['probability="0"', { probability: '0' }, 0],
+    ['a bare probability (true)', { probability: true }, 1],
+    ['probability={false}', { probability: false }, 0],
+    ['probability=""', { probability: '' }, 0],
+    ['probability={null}, so the default', { probability: null }, 0.5],
+    ['level="5"', { level: '5' }, 0.5],
+    ['a bare level (true)', { level: true }, 0.1],
+    ['level={null}', { level: null }, 0],
+  ])('%s decides as in 2.0.0', (_, options, probability) => {
+    const Null = () => null;
+    const Hooked = (props: { id: string }) => {
+      useChaos({ ...props, ...options });
+      return null;
+    };
+    for (let i = 0; i < 40; i++) {
+      const id = `js-${i}`;
+      const Wrapped = withChaos(Null, { id, ...options });
+      const sites = [
+        <Chaos id={id} {...options} />,
+        <Hooked id={id} />,
+        <Wrapped />,
+      ];
+      const { container } = render(
+        <ChaosProvider enabled seed="js">
+          {sites.map((site, n) => (
+            <Boundary key={n}>{site}</Boundary>
+          ))}
+          {'probability' in options && (
+            <ChaosProvider {...(options as object)}>
+              <Boundary>
+                <Chaos id={id} />
+              </Boundary>
+            </ChaosProvider>
+          )}
+        </ChaosProvider>,
+      );
+      const fails = shouldFail({ seed: 'js', id, probability });
+      const count = 'probability' in options ? 4 : 3;
+      expect(container.textContent).toBe(fails ? 'fallback'.repeat(count) : '');
+      cleanup();
+    }
+  });
+
+  test.each([{ probability: 'abc' }, { probability: '2' }, { level: '11' }])(
+    '%j is a RangeError, as in 2.0.0',
+    (options) => {
+      caught.length = 0;
+      render(
+        <Boundary>
+          <Chaos id="x" enabled {...(options as object)} />
+        </Boundary>,
+      );
+      expect(caught[0]).toBeInstanceOf(RangeError);
+    },
+  );
+
   test('an empty seed is a seed, not a request for a random one', () => {
     caught.length = 0;
     const random = vi.spyOn(Math, 'random');

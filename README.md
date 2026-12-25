@@ -4,7 +4,13 @@ Chaos engineering for your React apps.
 
 React Chaos makes chosen components throw while they render, so you can see what your error boundaries really do before your users do. Each decision is seeded: the same seed breaks the same components every time, so any failure can be replayed, and a new seed rolls again. It is off unless you turn it on.
 
-Demo: [react-chaos.netlify.app](https://react-chaos.netlify.app/) (still the 2019 build until it is redeployed; the new demo is in [`demo/`](./demo)). Examples: [`examples/`](./examples).
+With the same idea, it also answers three questions your tests may not ask:
+
+- **[What does one crash take down?](#measuring-the-blast-radius)** It fails each part in turn and shows which other parts of the page went with it.
+- **[Which layouts break on real content?](#finding-layout-breakage-the-disaster-gallery)** It renders your components with long labels, right-to-left text, missing data and 500 rows, and finds what is cut off or overlaps.
+- **[Where does a form disagree with its schema?](#fuzzing-forms)** It types awkward input into the real form and compares what the schema says, what the form shows and what it sends.
+
+Demo: [reactchaos.dev](https://reactchaos.dev), a page you can break (the source of the 2.0 demo is in [`demo/`](https://github.com/jchiatt/react-chaos/tree/v2.1.0/demo)). Guides, with tests to copy: [reactchaos.dev/docs](https://reactchaos.dev/docs). Examples, live there and in [`examples/`](./examples).
 
 ## Install
 
@@ -13,6 +19,8 @@ npm install --save-dev react-chaos
 ```
 
 React 18 or 19. Ships ESM, CommonJS and TypeScript types.
+
+The blast radius, the Disaster Gallery and form fuzzing need react-chaos 2.1 or later; `npm ls react-chaos` shows what you have.
 
 ## Usage
 
@@ -105,6 +113,30 @@ const seed = readChaosSeedFromLocation();
 
 Only call it where you are happy for anyone with the link to turn chaos on, such as preview or staging builds. The library never reads the URL by itself.
 
+### With server rendering (Next.js)
+
+React's error boundaries do not run on the server, so nothing catches a failure there: with `enabled` always on in a Next.js layout, the first component that fails stops `next build` with its `ChaosError`. Turn chaos on from the URL instead, in a client file:
+
+```tsx
+// app/chaos.tsx
+'use client';
+
+import type { ReactNode } from 'react';
+import { ChaosProvider, readChaosSeedFromLocation } from 'react-chaos';
+
+const seed = readChaosSeedFromLocation(); // undefined on the server
+
+export function ChaosSwitch({ children }: { children: ReactNode }) {
+  return (
+    <ChaosProvider enabled={seed !== undefined} seed={seed}>
+      {children}
+    </ChaosProvider>
+  );
+}
+```
+
+Wrap the page with it in `app/layout.tsx`: `<body><ChaosSwitch>{children}</ChaosSwitch></body>`. The build and the server then always render the page without chaos. In the browser, `/` stays as it is, and `/?chaos=qa-1` breaks its components as the page loads, so your boundaries show their fallbacks. The address is read once, when the page loads: following a link inside the app turns chaos neither on nor off, so open the address or reload. This was checked with Next.js 16.5 and the App Router, in `next dev` and in a production build.
+
 ## Seeds and replay
 
 Whether a component fails is a pure function of the seed, its `id` and the probability:
@@ -122,7 +154,7 @@ A probability outside 0 to 1, or `NaN`, throws a `RangeError`, from `shouldFail`
 - **Re-renders do not roll again.** A component that rendered fine will not break because some unrelated state changed.
 - **React's retries agree with the first render.** When a component throws, React renders it again before it shows a fallback, and StrictMode renders twice in development. 0.1 flipped a fresh coin on every render, so a lone component at level 5 showed its fallback about 24% of the time instead of 50% (about 56% under StrictMode). With a seed every render gets the same answer, and the share that fails is the probability you asked for.
 
-Without a seed, React Chaos picks one at random per page load, so reloading rolls again. If you render on the server, pass a `seed` so the server and the browser agree.
+Without a seed, React Chaos picks one at random per page load, so reloading rolls again. If you render on the server, pass a `seed` so the server and the browser agree, and see [With server rendering](#with-server-rendering-nextjs): a component that fails there is not caught.
 
 All instances of a component share one decision, so if `Card` fails, every `Card` fails, much as a real bug in `Card` would. To vary it per instance, give each one its own id: `<Chaos id={`card-${item.id}`}>`. React's `useId` is not used for this. Its values depend on where a component sits in the tree, so they would change when unrelated code changed and could not be replayed across builds.
 
@@ -173,8 +205,6 @@ import { Chaos, ChaosProvider } from 'react-chaos';
 
 ## Measuring the blast radius
 
-> New in 2.1, which is not published yet: the 2.0.0 package on npm does not have `SteadyState`, `react-chaos/experiment`, targeted `faults` or `readChaosFaultsFromLocation`.
-
 Trying seeds by hand answers Dail's question one guess at a time. `runBlastRadius` answers it for every chaos site at once, the way a chaos experiment should: define steady state, inject one fault, measure what broke, compare with the hypothesis, and repeat for every fault.
 
 Mark the parts of the page that matter to users with `<SteadyState id>`, next to the chaos sites you already have. A region belongs inside the boundary that should take it down:
@@ -214,6 +244,7 @@ Then sweep it, in a test or anywhere you can mount React. The runner lives in `r
 
 ```tsx
 import { render } from '@testing-library/react';
+import { expect, test } from 'vitest';
 import { formatBlastRadius, runBlastRadius } from 'react-chaos/experiment';
 
 test('every fault is contained', async () => {
@@ -335,8 +366,6 @@ A targeted `ChaosError` has `targeted: true`. A replay fails the site from its f
 
 ## Finding layout breakage: the Disaster Gallery
 
-> New in 2.1, which is not published yet: the 2.0.0 package on npm does not have `react-chaos/gallery`.
-
 Error boundaries are one way a component library fails. The other is quieter: a button that cuts off its German label, an ellipsis that hides a name for good, a table that pokes out of its column on a phone, an avatar that shows the browser's broken-image box. Visual-regression tools only flag a _change_ against a screenshot someone approved, so a button that has clipped since the day it shipped is the baseline. `react-chaos/gallery` renders each component under hostile conditions in a real browser and finds breakage that needs no baseline: text cut off is broken on sight.
 
 Name each component's normal props, and which of them hold text, images or rows:
@@ -357,7 +386,7 @@ export const cases = [
   defineCase(MembersTable, {
     base: { caption: 'Members', rows },
     text: ['caption'],
-    data: ['rows'], // [], half the fields null, 500 rows
+    data: ['rows'], // [], fields null, 500 rows; one sample row is enough
     width: 520,
   }),
   // Storybook: string args that read like text become text slots, arrays
@@ -370,14 +399,17 @@ Then run it headless in CI, in a real browser engine (here Vitest browser mode w
 
 ```tsx
 import axe from 'axe-core'; // optional
+import { expect, test } from 'vitest';
 import { formatGallery, runGallery } from 'react-chaos/gallery';
 import { cases } from './gallery.cases';
 
 test('the design system survives hostile content', async () => {
   const report = await runGallery(cases, { seed: 'kiln-ui', axe });
   expect(report.ok, formatGallery(report)).toBe(true);
-});
+}, 120_000); // 2 minutes
 ```
+
+The last line gives the test two minutes, because Vitest stops a browser test after 15 seconds, and then you see "Test timed out" instead of the report. Expect about a second per component.
 
 Or put `<Gallery cases={cases} axe={axe} />` on a dev page: the same checks, one cell at a time, every component live in a grid with what broke outlined in red. Click a cell to replay it alone; its replay link (`?gallery-seed=kiln-ui&gallery-case=toast&gallery-condition=long-text`) reopens it. The [design-system example](./examples/design-system) plants one bug in each of seven components; this is its CI output:
 
@@ -423,13 +455,13 @@ The badge's contrast bug breaks its `base` cell, so every other column marks it 
 | `emoji`       | ZWJ families, skin tones and flags around the text.                                                                                                                                                 |
 | `rtl`         | Arabic or Hebrew text, some mixed with Latin, in a `dir="rtl"` container.                                                                                                                           |
 | `empty`       | `''` for text, `[]` for rows, no image.                                                                                                                                                             |
-| `null-data`   | Every row with half its fields `null` (ids kept).                                                                                                                                                   |
+| `null-data`   | Each field `null` in every other row that has a value for it, or in the only one that does; ids are kept. A single sample row keeps its ids and nothing else.                                       |
 | `huge-data`   | 500 rows (ids kept unique).                                                                                                                                                                         |
 | `img-404`     | Every image slot points at an image that fails to decode: no network, no timing.                                                                                                                    |
 | `narrow`      | The container at half its width, at most 320 px.                                                                                                                                                    |
 | `font-200`    | The container's font size doubled. Each piece of text is compared with the base cell; text sized in `px` or `rem` cannot grow this way, so such a cell is `unreached`, naming the text, not a pass. |
 
-Text conditions also reach the string fields of rows (not ids or URLs, which stay valid; only ids are made unique in `huge-data`). A condition that changes nothing for a case (an image condition with no image slot, a text condition over rows of numbers) is `n/a`. The seed picks which long string, unbreakable token and emoji each slot gets, so the same seed gives the same inputs and, in the same browser and fonts, the same layout findings; a new seed rolls new content.
+Text conditions also reach the string fields of rows (not ids or URLs, which stay valid; only ids are made unique in `huge-data`). A condition that changes nothing for a case (an image condition with no image slot, a text condition over rows of numbers, `null-data` over rows that hold only ids) is `n/a`. If a component shows only some of its rows, give it one sample row, or a field may be `null` only in a row it never shows. The seed picks which long string, unbreakable token and emoji each slot gets, so the same seed gives the same inputs and, in the same browser and fonts, the same layout findings; a new seed rolls new content.
 
 ### What counts as broken
 
@@ -474,8 +506,6 @@ A slot whose value never reached the screen (not as rendered text, nor as `title
 
 ## Fuzzing forms
 
-> New, not published yet: `react-chaos/forms` is not in 2.0.0 on npm.
-
 A form makes three promises about every value: the schema accepts it or refuses it, the form shows the same answer, and what it submits is what the schema parsed. They break in quiet ways. A browser rewrites input before your schema sees it, and the defaults of schemas and inputs disagree with each other. Stock Zod 4.6.7 in real Chromium and Firefox, with no app code at all:
 
 | A person enters                      | The browser holds                        | `z.*` on what it holds                              | What ships                                                                                      |
@@ -512,6 +542,7 @@ Then fuzz the form against its schema:
 
 ```tsx
 // signup.fuzz.test.tsx
+import { expect, test } from 'vitest';
 import { commands } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { formatFormFuzz, fuzzForm, vitestDriver } from 'react-chaos/forms';
@@ -535,8 +566,10 @@ test('the signup form agrees with its schema', async () => {
       ),
   });
   expect(report.ok, formatFormFuzz(report)).toBe(true);
-});
+}, 120_000); // 2 minutes
 ```
+
+The last line gives the test two minutes, because Vitest stops a browser test after 15 seconds, and then you see "Test timed out" instead of the report. Expect about 5 seconds per field in each browser.
 
 On the [signup example](./examples/signup) with its four planted bugs, in Chromium 159 (abridged):
 

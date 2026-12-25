@@ -1,5 +1,6 @@
 // Regressions from the PR #73 review: each test failed before its fix.
 import {
+  StrictMode,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -280,6 +281,93 @@ describe('replay', () => {
     root.unmount();
     host.remove();
   });
+});
+
+describe('unmounting a live cell', () => {
+  // React refuses to unmount a root from an effect's cleanup and logs
+  // "Attempted to synchronously unmount a root while React was already
+  // rendering", so a cell goes in its turn, before the next one is mounted.
+  test.each([false, true])(
+    'opening, replaying, reseeding and closing log nothing, and cells never overlap (StrictMode: %s)',
+    async (strict) => {
+      const host = document.body.appendChild(document.createElement('div'));
+      const root = createRoot(host);
+      const live = new Map<string, number>();
+      let mounts = 0;
+      const overlaps: string[] = [];
+      const Cell = ({ name }: { name: string }) => {
+        const at = useRef<HTMLParagraphElement>(null);
+        useLayoutEffect(() => {
+          // The grid keeps one of each cell; only its own slot must be empty.
+          const slot = at.current!.closest('.rcg-host')!;
+          if (slot.childElementCount > 1) overlaps.push(name);
+          mounts++;
+          live.set(name, (live.get(name) ?? 0) + 1);
+          return () => {
+            live.set(name, live.get(name)! - 1);
+          };
+        }, [name]);
+        return <p ref={at}>{name}</p>;
+      };
+      const cases = ['one', 'two'].map((id) =>
+        defineCase(Cell, { base: { name: id }, id, name: id }),
+      );
+      const conditions = ['base', 'narrow'] as const;
+      let reports = 0;
+      const render = (seed: string) => {
+        const gallery = (
+          <Gallery
+            cases={cases}
+            seed={seed}
+            conditions={conditions}
+            quietMs={5}
+            replayLinks={false}
+            onReport={() => reports++}
+          />
+        );
+        root.render(strict ? <StrictMode>{gallery}</StrictMode> : gallery);
+      };
+      const logged: unknown[][] = [];
+      const original = console.error;
+      console.error = (...args) => logged.push(args);
+      const replayed = () =>
+        until(() => host.querySelector('.rcg-focus .rcg-replay'));
+      const press = (label: string) =>
+        [...host.querySelectorAll<HTMLElement>('.rcg-focus button')]
+          .find((b) => (b.ariaLabel ?? b.textContent) === label)!
+          .click();
+      const total = () => [...live.values()].reduce((a, b) => a + b, 0);
+      try {
+        render('a');
+        await until(() => reports === 1);
+        const cells = host.querySelectorAll<HTMLElement>('.rcg-cell');
+        cells[1]!.click();
+        await replayed();
+        const before = mounts;
+        press('Replay');
+        await until(() => mounts > before);
+        await replayed();
+        cells[2]!.click(); // another cell, straight from an open one
+        await until(() =>
+          host.querySelector('.rcg-focus[aria-label^="two"] .rcg-replay'),
+        );
+        expect(total()).toBe(5); // four in the grid and the replay
+        render('b'); // re-runs the grid and the open replay
+        await until(() => reports === 2);
+        await replayed();
+        press('Close');
+        await until(() => total() === 4);
+        root.unmount();
+        await until(() => total() === 0);
+      } finally {
+        console.error = original;
+        root.unmount();
+        host.remove();
+      }
+      expect(logged.map((args) => String(args[0]))).toEqual([]);
+      expect(overlaps).toEqual([]);
+    },
+  );
 });
 
 describe('reach', () => {

@@ -23,6 +23,7 @@ import {
   UNBREAKABLE,
 } from '../src/gallery/corpus';
 import { random } from '../src/gallery/random';
+import type { ConditionId } from '../src/gallery/types';
 import { buildReport, resolveConditions } from '../src/gallery/run';
 
 const Button = (props: { children: string; variant?: string }) =>
@@ -133,6 +134,18 @@ describe('the condition plan', () => {
     ]);
   });
 
+  test('an id is not text to replace, however it is spelled', () => {
+    const rows = [{ member_id: 'm_1', userID: 'u_1', paid: 'Yes' }];
+    const plan = (condition: ConditionId) =>
+      planCell(defineCase(Table as never, { base: { rows }, data: ['rows'] } as never), condition, 's'); // prettier-ignore
+    expect(plan('pseudo').props.rows).toEqual([
+      { member_id: 'm_1', userID: 'u_1', paid: pseudoLocalize('Yes') },
+    ]);
+    expect(plan('base').expect[0]!.values).toEqual(['Yes']);
+    const many = plan('huge-data').props.rows as typeof rows;
+    expect(new Set(many.map((row) => row.member_id)).size).toBe(500);
+  });
+
   test('null-data nulls half of every field, keeping ids', () => {
     const nulled = planCell(table, 'null-data', 's').props.rows as Record<
       string,
@@ -142,6 +155,91 @@ describe('the condition plan', () => {
       { id: 1, name: 'Ann Lee', email: null },
       { id: 2, name: null, email: 'tomas@kiln.example' },
     ]);
+  });
+
+  const nulledRows = (rows: unknown[]) =>
+    planCell(defineCase(Table as never, { base: { rows }, data: ['rows'] } as never), 'null-data', 's')
+      .props.rows; // prettier-ignore
+  // Each field that is not an id must be null in a row that had a value for
+  // it, or the cell would be a pass that never tested that field.
+  test.each<[string, unknown[], unknown[]]>([
+    ['one row', [{ id: 1, name: 'Ann' }], [{ id: 1, name: null }]],
+    [
+      'one row with other ids and falsy values',
+      [{ id: 'a', teamId: 7, name: 'Ann', age: 0, admin: false, note: '' }],
+      [{ id: 'a', teamId: 7, name: null, age: null, admin: null, note: null }],
+    ],
+    [
+      'one row with ids in every spelling, and words that end like one',
+      [{ _id: 'a', ID: 1, member_id: 7, userID: 8, ORG_ID: 9, paid: 1, PAID: 2, grid: 3 }],
+      [{ _id: 'a', ID: 1, member_id: 7, userID: 8, ORG_ID: 9, paid: null, PAID: null, grid: null }],
+    ], // prettier-ignore
+    [
+      'rows that already hold null',
+      [
+        { id: 1, name: 'Ann', role: null },
+        { id: 2, name: null, role: 'Potter' },
+      ],
+      [
+        { id: 1, name: null, role: null },
+        { id: 2, name: null, role: null },
+      ],
+    ],
+    [
+      'a field that only one row has',
+      [
+        { id: 1, name: 'Ann' },
+        { id: 2, name: 'Bo', nick: 'B' },
+      ],
+      [
+        { id: 1, name: 'Ann' },
+        { id: 2, name: null, nick: null },
+      ],
+    ],
+    [
+      'fields in another order',
+      [
+        { id: 1, name: 'Ann', role: 'Owner' },
+        { id: 2, role: 'Potter', name: 'Bo' },
+      ],
+      [
+        { id: 1, name: 'Ann', role: null },
+        { id: 2, role: 'Potter', name: null },
+      ],
+    ],
+    ['one plain value', ['Ann'], [null]],
+    ['plain values', [3, 4, 5], [null, 4, null]],
+    ['a plain value beside null', [null, 'Ann'], [null, null]],
+  ])('null-data nulls every field: %s', (_, rows, nulled) => {
+    expect(nulledRows(rows)).toEqual(nulled);
+  });
+
+  test('null-data is n/a when no data slot has anything to null', () => {
+    const applies = (base: Record<string, unknown[]>) =>
+      planCell(
+        defineCase(Table as never, { base, data: Object.keys(base) } as never),
+        'null-data',
+        's',
+      ).applies;
+    expect(applies({ rows: [{ id: 1 }, { id: 2, teamId: 7 }] })).toBe(false);
+    expect(applies({ rows: [{ id: 1, name: null, nick: undefined }] })).toBe(
+      false,
+    );
+    expect(applies({ rows: [null, null] })).toBe(false);
+    expect(applies({ rows: [{ id: 1 }], more: [{ id: 1 }] })).toBe(false);
+    expect(applies({ rows: [{ id: 1 }], more: [{ id: 1, name: 'Ann' }] })).toBe(
+      true,
+    );
+  });
+
+  test('empty is n/a when the case is already empty', () => {
+    const blank = defineCase(Avatar, {
+      base: { src: undefined as never, name: '' },
+      text: ['name'],
+      images: ['src'],
+    });
+    expect(planCell(blank, 'empty', 's').applies).toBe(false);
+    expect(planCell(avatar, 'empty', 's').applies).toBe(true);
   });
 
   test('huge-data makes 500 rows with unique ids', () => {

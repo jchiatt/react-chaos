@@ -16,7 +16,7 @@ export interface CaseSpec<P> {
   text?: readonly StringKey<P>[] | undefined;
   /** Props that hold an image URL and get one that fails. */
   images?: readonly StringKey<P>[] | undefined;
-  /** Props that hold an array of rows: empty, half null, 500 rows. */
+  /** Props that hold an array of rows: empty, fields null, 500 rows. */
   data?: readonly StringKey<P>[] | undefined;
   /** The container's width in CSS pixels. Default 320. */
   width?: number | undefined;

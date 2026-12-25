@@ -409,11 +409,35 @@ describe('runBlastRadius', () => {
   });
 
   test('a custom settle replaces the quiet wait', async () => {
-    const settle = vi.fn(() => new Promise<void>((r) => setTimeout(r, 5)));
-    const report = await sweep(<Shop />, { settle });
+    // It waits until the effects it is due have run, not for a time that a
+    // busy machine can overrun: the page's after each mount, and then the
+    // fallback's after each fault.
+    let shown = 0;
+    const Shown = () => {
+      useEffect(() => void shown++, []);
+      return null;
+    };
+    const settle = vi.fn(async () => {
+      const due = settle.mock.calls.length;
+      await vi.waitUntil(() => shown === due, { timeout: 4000, interval: 1 });
+    });
+    const report = await sweep(
+      <>
+        <Shown />
+        {['a', 'b', 'c'].map((id) => (
+          <ErrorBoundary key={id} fallback={<Shown />}>
+            <SteadyState id={id}>
+              <Chaos id={id} />
+            </SteadyState>
+          </ErrorBoundary>
+        ))}
+      </>,
+      { settle },
+    );
     // Once for discovery, then before and after each fault.
     expect(settle).toHaveBeenCalledTimes(1 + 2 * report.rows.length);
     expect(report.sites).toHaveLength(3);
+    expect(report.ok).toBe(true);
   });
 
   test('onRow reports each row as it finishes', async () => {

@@ -50,6 +50,8 @@ export interface BaseInfo {
   keys: Set<string>;
   /** Image slots the base cell rendered as an <img> with its URL, so the prop is wired. */
   images: Set<string>;
+  /** Data slots whose rows the base cell showed, so the prop is wired. */
+  rows: Set<string>;
 }
 
 /**
@@ -388,6 +390,7 @@ async function check(
   const replay = replayQuery(seed, plan.case.id, plan.condition);
   const detected: Detected[] = [];
   const unreached: string[] = [];
+  const shownRows = new Set<string>();
   let error: string | undefined;
 
   const laidOut = container.getBoundingClientRect().width > 0;
@@ -411,7 +414,9 @@ async function check(
         `did not settle within ${recorded.settled.timeoutMs} ms (${recorded.settled.waiting.join(', ')}), so the layout measured may not be the final one; raise timeoutMs or fix what never finishes`,
       );
     detected.push(...detectLayout(container));
-    detected.push(...reach(plan, container, recorded.images, unreached, base));
+    detected.push(
+      ...reach(plan, container, recorded.images, unreached, shownRows, base),
+    );
     if (recorded.logged.length)
       detected.push({
         kind: 'console-error',
@@ -485,6 +490,7 @@ async function check(
       sizes,
       images:
         laidOut && !error ? renderedImageSlots(plan, container) : new Set(),
+      rows: shownRows,
       keys: new Set(groups.keys()),
     };
   return cell;
@@ -587,6 +593,7 @@ function reach(
   container: HTMLElement,
   seen: ImageEvidence,
   unreached: string[],
+  shownRows: Set<string>,
   base: CellRun['base'],
 ): Detected[] {
   const found: Detected[] = [];
@@ -644,13 +651,16 @@ function reach(
       continue;
     }
     if (kind === 'data') {
-      if (!values.length)
-        unreached.push(
-          `data slot "${slot}": its rows hold no text or numbers to look for, so whether they rendered cannot be checked`,
-        );
-      else if (!values.some(appears))
+      // With every field of the rows null there is nothing to look for. If the
+      // base cell showed this slot's rows, the component does read them.
+      if (values.some(appears)) shownRows.add(slot);
+      else if (values.length)
         unreached.push(
           `data slot "${slot}": none of its rows' text reached the screen`,
+        );
+      else if (!base?.rows.has(slot))
+        unreached.push(
+          `data slot "${slot}": its rows hold no text or numbers to look for, so whether they rendered cannot be checked`,
         );
       continue;
     }
