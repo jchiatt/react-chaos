@@ -15,18 +15,25 @@ const shareContext: Plugin = {
   },
 };
 
-// One implementation, in CommonJS. The ESM entries (dist/index.js and
-// dist/experiment.js) are thin re-exports of it, written by
+// One implementation, in CommonJS. The ESM entries (dist/index.js,
+// dist/experiment.js and dist/gallery.js) are thin re-exports of it, written by
 // scripts/esm-entry.mjs, so an app that imports react-chaos and a library that
 // requires it share one ChaosContext and one ChaosError class.
 export default defineConfig({
   entry: {
     index: 'src/index.ts',
     experiment: 'src/experiment.ts',
+    gallery: 'src/gallery/index.ts',
     context: 'src/context.ts',
   },
   format: ['cjs'],
-  dts: { entry: { index: 'src/index.ts', experiment: 'src/experiment.ts' } },
+  dts: {
+    entry: {
+      index: 'src/index.ts',
+      experiment: 'src/experiment.ts',
+      gallery: 'src/gallery/index.ts',
+    },
+  },
   clean: true,
   target: 'es2020',
   esbuildPlugins: [shareContext],

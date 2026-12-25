@@ -1,0 +1,312 @@
+/*
+ * Kiln UI: the design system behind the Kiln storefront.
+ * Type is sized in em, so it follows the text size it is placed in.
+ * Rules under `.is-buggy` are the planted bugs; `.is-fixed` are their fixes.
+ */
+:root {
+  --kiln-font: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  --kiln-paper: #f6f1ea;
+  --kiln-card: #fffdf9;
+  --kiln-ink: #2a2420;
+  --kiln-muted: #6f645b;
+  --kiln-line: #e7ddd1;
+  --kiln-clay: #b5532c;
+  --kiln-clay-dark: #8f3d1d;
+  --kiln-clay-tint: #fbeee6;
+  --kiln-clay-muted: #d9a48a;
+  --kiln-sage: #e4ece3;
+  --kiln-sage-ink: #33553d;
+  --kiln-radius: 14px;
+  --kiln-shadow: 0 1px 2px #2a242012, 0 6px 18px #2a24200f;
+}
+
+/* Button */
+
+.kiln-button {
+  font: 600 0.9375em/1.25 var(--kiln-font);
+  letter-spacing: -0.005em;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 1.1em;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    transform 120ms ease;
+}
+.kiln-button:active {
+  transform: translateY(1px);
+}
+.kiln-button--primary {
+  background: var(--kiln-ink);
+  color: #fff;
+}
+.kiln-button--primary:hover {
+  background: #45392f;
+}
+.kiln-button--secondary {
+  background: var(--kiln-card);
+  color: var(--kiln-ink);
+  box-shadow: inset 0 0 0 1px var(--kiln-line);
+}
+/* Planted bug: a fixed box that cannot grow, and a label that cannot wrap. */
+.kiln-button.is-buggy {
+  width: 128px;
+  height: 40px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.kiln-button.is-fixed {
+  min-width: min(128px, 100%);
+  max-width: 100%;
+  min-height: 40px;
+  padding-block: 0.55em;
+  overflow-wrap: anywhere;
+}
+
+/* Badge */
+
+.kiln-badge {
+  display: inline-block;
+  max-width: 100%;
+  font: 600 0.75em/1.3 var(--kiln-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.35em 0.75em;
+  border-radius: 999px;
+  background: var(--kiln-clay-tint);
+  overflow-wrap: anywhere;
+}
+/* Planted bug: a pretty token that fails contrast (about 2:1). */
+.kiln-badge.is-buggy {
+  color: var(--kiln-clay-muted);
+}
+.kiln-badge.is-fixed {
+  color: var(--kiln-clay-dark);
+}
+
+/* Avatar */
+
+.kiln-avatar {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--kiln-line);
+}
+.kiln-avatar--initials {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font: 650 1.05em/1 var(--kiln-font);
+  color: var(--kiln-clay-dark);
+  background: var(--kiln-clay-tint);
+}
+
+/* User card */
+
+.kiln-usercard {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  padding: 0.9em 1em;
+  background: var(--kiln-card);
+  border-radius: var(--kiln-radius);
+  box-shadow: var(--kiln-shadow);
+  font: 400 0.9375em/1.4 var(--kiln-font);
+  color: var(--kiln-ink);
+}
+.kiln-usercard__initials {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.6em;
+  height: 2.6em;
+  border-radius: 50%;
+  background: var(--kiln-sage);
+  color: var(--kiln-sage-ink);
+  font-weight: 650;
+  font-size: 0.9em;
+}
+.kiln-usercard__text {
+  flex: 1;
+  min-width: 0;
+}
+/* Planted bug lives in UserCard.tsx: this ellipsis gets no `title`. */
+.kiln-usercard__name {
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kiln-usercard__email {
+  color: var(--kiln-muted);
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
+}
+.kiln-usercard__role {
+  flex: none;
+  max-width: 40%;
+  font-size: 0.75em;
+  font-weight: 600;
+  padding: 0.3em 0.7em;
+  border-radius: 999px;
+  background: var(--kiln-sage);
+  color: var(--kiln-sage-ink);
+  overflow-wrap: anywhere;
+}
+
+/* Toast */
+
+.kiln-toast {
+  font: 400 0.9375em/1.45 var(--kiln-font);
+  color: #fff;
+  background: var(--kiln-ink);
+  border-radius: var(--kiln-radius);
+  box-shadow: 0 10px 30px #2a242033;
+  padding: 0.85em 0.9em 0.85em 1.1em;
+}
+.kiln-toast__message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.kiln-toast__action {
+  font: 650 0.9em/1.3 var(--kiln-font);
+  color: #f3c1a6;
+  background: none;
+  border: 0;
+  padding: 0.3em 0.5em;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.kiln-toast__dismiss {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff14;
+  color: #fff;
+  cursor: pointer;
+}
+/* Planted bug: room for the action is a fixed padding sized for "Undo". */
+.kiln-toast.is-buggy {
+  position: relative;
+  padding-right: 96px;
+}
+.kiln-toast.is-buggy .kiln-toast__action {
+  position: absolute;
+  right: 44px;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.kiln-toast.is-buggy .kiln-toast__dismiss {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.kiln-toast.is-fixed {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+.kiln-toast.is-fixed .kiln-toast__message {
+  flex: 1;
+  min-width: 0;
+}
+.kiln-toast.is-fixed .kiln-toast__action {
+  flex: none;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
+
+/* Breadcrumbs */
+
+.kiln-breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25em 0.5em;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font: 500 0.875em/1.4 var(--kiln-font);
+  color: var(--kiln-muted);
+}
+.kiln-breadcrumbs li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kiln-breadcrumbs li + li::before {
+  content: '/';
+  margin-inline-end: 0.5em;
+  color: var(--kiln-line);
+}
+.kiln-breadcrumbs a {
+  display: inline-block;
+  min-height: 24px;
+  padding: 0.15em 0;
+  color: inherit;
+  text-decoration: none;
+}
+.kiln-breadcrumbs a:hover {
+  /* Plain clay is 4.4:1 on paper, just under AA; the gallery's axe pass caught it. */
+  color: var(--kiln-clay-dark);
+}
+.kiln-breadcrumbs [aria-current='page'] {
+  color: var(--kiln-ink);
+  font-weight: 650;
+}
+
+/* Members table */
+
+.kiln-table-scroll {
+  overflow-x: auto;
+}
+.kiln-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 0.875em/1.4 var(--kiln-font);
+  color: var(--kiln-ink);
+  background: var(--kiln-card);
+  border-radius: var(--kiln-radius);
+}
+.kiln-table caption {
+  text-align: start;
+  font-weight: 650;
+  font-size: 1.07em;
+  padding: 0 0 0.6em;
+}
+.kiln-table th {
+  text-align: start;
+  font-size: 0.8em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--kiln-muted);
+  padding: 0.6em 0.8em;
+  border-bottom: 1px solid var(--kiln-line);
+}
+.kiln-table td {
+  padding: 0.65em 0.8em;
+  border-bottom: 1px solid var(--kiln-line);
+  vertical-align: top;
+}
+.kiln-table__empty {
+  color: var(--kiln-muted);
+  text-align: center;
+}
+/* Planted bug: addresses never wrap. */
+.kiln-table.is-buggy .kiln-table__email {
+  white-space: nowrap;
+}
+.kiln-table.is-fixed td {
+  overflow-wrap: anywhere;
+}
+.kiln-table.is-fixed .kiln-table__email {
+  min-width: 8em;
+}
