@@ -10,7 +10,7 @@ With the same idea, it also answers three questions your tests may not ask:
 - **[Which layouts break on real content?](#finding-layout-breakage-the-disaster-gallery)** It renders your components with long labels, right-to-left text, missing data and 500 rows, and finds what is cut off or overlaps.
 - **[Where does a form disagree with its schema?](#fuzzing-forms)** It types awkward input into the real form and compares what the schema says, what the form shows and what it sends.
 
-Demo: [react-chaos.netlify.app](https://react-chaos.netlify.app/) (still the 2019 build until it is redeployed; the new demo is in [`demo/`](./demo)). Examples: [`examples/`](./examples).
+Demo: [reactchaos.dev](https://reactchaos.dev), a page you can break (the source of the 2.0 demo is in [`demo/`](https://github.com/jchiatt/react-chaos/tree/v2.1.0/demo)). Guides, with tests to copy: [reactchaos.dev/docs](https://reactchaos.dev/docs). Examples, live there and in [`examples/`](./examples).
 
 ## Install
 
