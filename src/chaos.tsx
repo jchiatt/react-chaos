@@ -1,5 +1,4 @@
 import {
-  createContext,
   createElement,
   useContext,
   useMemo,
@@ -8,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ChaosError } from './ChaosError';
+import { ChaosContext, type ChaosSettings } from './context';
 import { shouldFail } from './shouldFail';
 
 export interface WithChaosOptions {
@@ -34,28 +34,37 @@ export interface ChaosProviderProps {
   probability?: number | undefined;
   /** Turns chaos on for everything below. Off unless set. */
   enabled?: boolean | undefined;
+  /**
+   * Fails exactly these ids and nothing else, whatever their probability, so
+   * one fault can be replayed on its own. Needs `enabled` like any chaos.
+   * `[]` fails nothing. Unset, decisions are seeded as usual.
+   */
+  faults?: readonly string[] | undefined;
   children?: ReactNode;
 }
 
 const DEFAULT_PROBABILITY = 0.5;
-
-const ChaosContext = createContext<Omit<ChaosProviderProps, 'children'>>({});
 
 /** Sets the seed, default probability and on/off switch for everything below it. */
 export function ChaosProvider({
   seed,
   probability,
   enabled,
+  faults,
   children,
 }: ChaosProviderProps): ReactElement {
   const outer = useContext(ChaosContext);
-  const value = useMemo(
+  // Compared by content, so `faults={['a']}` written inline does not re-render below.
+  const faultsKey = faults?.join('\u0000');
+  const value = useMemo<ChaosSettings>(
     () => ({
       seed: seed ?? outer.seed,
       probability: probability ?? outer.probability,
       enabled: enabled ?? outer.enabled,
+      faults: faults ?? outer.faults,
+      sweep: outer.sweep,
     }),
-    [seed, probability, enabled, outer],
+    [seed, probability, enabled, faultsKey, outer],
   );
   return (
     <ChaosContext.Provider value={value}>{children}</ChaosContext.Provider>
@@ -65,13 +74,15 @@ export function ChaosProvider({
 let sessionSeed: string | undefined;
 
 /**
- * Throws a `ChaosError` during render when chaos is enabled and the seeded
- * decision for `id` says fail. Every render with the same seed agrees.
+ * The error `id` throws now, or undefined. `targeted` forces the failure (a
+ * listed fault or the sweep's injected one); otherwise the seed decides.
  */
-export function useChaos(options: ChaosOptions): void {
-  const settings = useContext(ChaosContext);
-  if (!(options.enabled ?? settings.enabled ?? false)) return;
-
+function decide(
+  settings: ChaosSettings,
+  options: ChaosOptions,
+  targeted: boolean | undefined,
+): ChaosError | undefined {
+  const { id } = options;
   const probability =
     options.probability ??
     (options.level === undefined ? undefined : options.level / 10) ??
@@ -80,15 +91,44 @@ export function useChaos(options: ChaosOptions): void {
   // One random seed per page load when none is given; the error reports it for replay.
   const seed =
     settings.seed ?? (sessionSeed ??= Math.random().toString(36).slice(2, 10));
-  const { id } = options;
+  // Also checks the probability, so a typo is a RangeError in every mode.
+  const seeded = shouldFail({ seed, id, probability });
+  if (targeted === undefined ? !seeded : !targeted) return undefined;
+  return new ChaosError(
+    options.message ??
+      (targeted
+        ? `🐵 Chaos: "${id}" failed (targeted fault)`
+        : `🐵 Chaos: "${id}" failed (seed "${seed}", probability ${probability})`),
+    targeted
+      ? { seed, id, probability: 1, targeted: true }
+      : { seed, id, probability },
+  );
+}
 
-  if (shouldFail({ seed, id, probability })) {
-    throw new ChaosError(
-      options.message ??
-        `🐵 Chaos: "${id}" failed (seed "${seed}", probability ${probability})`,
-      { seed, id, probability },
-    );
-  }
+/** Outside a sweep: throws when chaos is on here and the decision says fail. */
+function throwIfFailing(settings: ChaosSettings, options: ChaosOptions): void {
+  if (!(options.enabled ?? settings.enabled ?? false)) return;
+  const error = decide(
+    settings,
+    options,
+    settings.faults?.includes(options.id),
+  );
+  if (error) throw error;
+}
+
+/**
+ * Throws a `ChaosError` during render when chaos is enabled and the seeded
+ * decision for `id` says fail. Every render with the same seed agrees.
+ */
+export function useChaos(options: ChaosOptions): void {
+  const settings = useContext(ChaosContext);
+  // A sweep is set for the whole life of a mounted tree, so this branch, and
+  // the hook in it, are the same on every render of a given component.
+  if (settings.sweep) {
+    const failing = settings.sweep.useSite(options.id, options.enabled);
+    const error = decide(settings, options, failing);
+    if (error) throw error;
+  } else throwIfFailing(settings, options);
 }
 
 /** Renders its children, or throws a `ChaosError` when the decision for `id` says fail. */
@@ -96,7 +136,9 @@ export function Chaos({
   children,
   ...options
 }: ChaosOptions & { children?: ReactNode }): ReactElement {
-  useChaos(options);
+  const settings = useContext(ChaosContext);
+  if (settings.sweep) return sweepSite(settings, options, children);
+  throwIfFailing(settings, options);
   return <>{children}</>;
 }
 
@@ -122,7 +164,7 @@ export function withChaos<P extends object>(
     if (
       !id &&
       !hinted &&
-      (options.enabled ?? settings.enabled) &&
+      (options.enabled ?? (settings.sweep ? true : settings.enabled)) &&
       typeof process !== 'undefined' &&
       process.env.NODE_ENV !== 'production'
     ) {
@@ -131,9 +173,28 @@ export function withChaos<P extends object>(
         'react-chaos: withChaos() wrapped a component with no name; pass an `id` option so its chaos decision is stable.',
       );
     }
-    useChaos(chaosOptions);
-    return createElement(Component, props);
+    const element = createElement(Component, props);
+    if (settings.sweep) return sweepSite(settings, chaosOptions, element);
+    throwIfFailing(settings, chaosOptions);
+    return element;
   }
   WithChaos.displayName = `withChaos(${name || 'Component'})`;
   return WithChaos;
+}
+
+/** The sweep's own site component, around `children`. */
+function sweepSite(
+  settings: ChaosSettings,
+  options: ChaosOptions,
+  children: ReactNode,
+): ReactElement {
+  return createElement(
+    settings.sweep!.Site,
+    {
+      id: options.id,
+      enabled: options.enabled,
+      error: (failing: boolean) => decide(settings, options, failing),
+    },
+    children,
+  );
 }
