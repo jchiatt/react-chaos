@@ -63,18 +63,7 @@ A row ends in one of four outcomes: `contained`, `violated`, `escaped` when no b
 
 ## Replay one crash
 
-Each finding ends in a link such as `?chaos-fault=card-input`. [Read it in your app](/docs/turning-chaos-on#break-one-part-and-nothing-else), and that part alone crashes in front of you, every time.
-
-## How a sweep decides
-
-It mounts the page once with nothing broken, waits until it settles, and collects every site and region on the screen. Then, for each site, it mounts the page afresh, waits, breaks that site, waits again, and looks at what is left.
-
-- **A part may go down** when it has the crash's `id`, when the crash is inside it, or when it is inside the crash. From there, so may a part that sits inside or requires one that was allowed to go down. Nothing else gives permission.
-- **A part must go down** when one it requires has gone down.
-- **A loss is reported once, at its source.** If the bag is lost and the checkout needs the bag, only the bag is reported.
-- **A crash counts only when React has shown the result.** A throw in work that React abandoned proves nothing, and the row is `unreached`.
-
-A sweep that finds no sites or no regions is a problem and not a pass. So is a region `id` that is on the screen twice, or an app that never settles.
+Each finding ends in a link such as `?chaos-fault=card-input`. [Read it in your app](/docs/turning-chaos-on#break-one-part-and-nothing-else), and that part alone crashes in front of you, every time. It crashes as the page loads, where the sweep crashes it once the page is on the screen. Boundaries catch both the same way.
 
 The [API reference](/docs/api#runblastradiusapp-options) has the options and the shape of the report.
 
@@ -82,7 +71,60 @@ The [API reference](/docs/api#runblastradiusapp-options) has the options and the
 
 - **It breaks only what is on the screen.** A part that appears after a click is not found. Name it in `faults`, and the report shows it as `unreached`, so nobody takes it for a pass.
 - **It breaks only rendering**, the kind of error a boundary catches. Event handlers, effects and requests are not touched.
-- **It needs patience with Suspense.** React keeps a fallback on the screen for up to 300 ms (500 ms in React 18), so give such an app a `quietMs` of about 400 (600 in React 18), or its own `settle`.
+- **It takes a part for up as long as it is mounted.** A button that you disable when it is no use is still there, and is reported. [There is a way round it](#a-button-that-is-disabled-on-purpose).
+- **It does not check whether a crashed part can come back.** A fallback with a "Try again" that works and one that leads nowhere are both `contained`. [Issue 79](https://github.com/jchiatt/react-chaos/issues/79) is about that.
+- **It needs patience with Suspense.** React keeps a fallback on the screen for up to 300 ms after it appears (500 ms in React 18), so give such an app a `quietMs` of about 400 (600 in React 18), or its own `settle`.
 - **It waits in real time.** With fake timers, pass `settle`.
-- **`useChaos` cannot see what its component renders.** Give a region inside that component the same `id`, or use `<Chaos>` or `withChaos`.
-- **Do not wrap the sweep in `act`.** It does that itself where a test runner asks for it.
+- **`useChaos` cannot see what its component renders**, so a region inside that component looks as if it were outside. Give the region the same `id`, or use `<Chaos>` or `withChaos`.
+- **Do not wrap the sweep in `act`.** That holds back the effects the sweep waits for. Where a test runner sets `IS_REACT_ACT_ENVIRONMENT`, the sweep uses `act` by itself.
+
+### A button that is disabled on purpose
+
+Say you do put the boundary around the card field alone, and disable the Pay button when the card field crashes. Nobody can pay without a card, so the page is right. The sweep still reports `pay` as `half-alive`, because the button is mounted.
+
+Until [issue 78](https://github.com/jchiatt/react-chaos/issues/78) is fixed, render its `<SteadyState>` only while the button can be used:
+
+<Sample file="blast-radius/disabled.test.tsx" region="checkout" />
+
+The row is then `contained`. It has a cost: when the wrapper goes away, React unmounts the button and mounts a new one, so anything the button kept in its own state is lost.
+
+## How a sweep decides
+
+It mounts the page once with nothing broken, waits until it settles, and collects every site and region on the screen. A site is what you wrapped in chaos, a region is a `<SteadyState>`. Then, for each site, it mounts the page afresh, waits, breaks that site, waits again, and looks at what is left.
+
+The page has settled when, for `quietMs`, no site or region has come or gone and no crash has been thrown. Only what React has put on the screen counts, so StrictMode's second render and React's own retries change nothing.
+
+These are all the rules:
+
+- **Broken** means that every instance of the site on the screen renders again at once, and throws. Sites may share an `id`, and then crash together.
+- **Reached** means there is proof of the crash. An instance that was on the screen threw, and React then took it off the screen, as a boundary does when it shows its fallback. Or the error got past every boundary. Without either, the row is `unreached`.
+- **Down** means that a region was on the screen before the crash and has unmounted since. What counts is where it was and what it required before the crash. Changing `requires` later is not going down.
+- **A region may go down** when it has the crash's `id`, when the crash is inside it, or when it is inside the site that crashed. From there, so may a region that sits inside or requires one that did go down, and was allowed to. Nothing else gives permission. A region that stayed up excuses no other, and neither does one that fell without permission.
+- **`spread`** is any other region that went down. A loss is reported once, at its source. If the bag is lost and the checkout needs the bag, only the bag is reported. If two lost regions need each other, both are.
+- **`half-alive`** is a region that stayed up although one it requires went down.
+- **`escaped`** means that no boundary caught the crash, so the whole app went down. That fails, whatever the regions did.
+
+### When a crash is not reached
+
+- The site was not on the screen when its turn came. One that mounts later does not count.
+- It threw in work that React then abandoned, such as a transition.
+- The fallback that caught it suspends, inside a `<Suspense>` that is already on the screen. React then hides the old content and does not remove it.
+
+Name the sites you expect in `faults`, and one that quietly stopped rendering is `unreached` too. Otherwise its row would only be missing.
+
+### When the experiment itself went wrong
+
+These are listed as problems, and a report with a problem is never `ok`:
+
+- The page has no sites or no regions.
+- A region `id` is on the screen twice. In a list, give each its own, such as ``id={`item-${id}`}``.
+- A region requires one that did not render.
+- The page crashed with nothing broken, or was still changing after `timeoutMs`.
+- A region that was there the first time is missing before a crash.
+- Some other error got past every boundary during a crash. That row is `unreached`.
+
+### Where you can run it
+
+Pass the page with or without your own `<ChaosProvider>`. The sweep turns every site on and decides which one fails, whatever the providers say. Only a site with its own `enabled={false}` stays off, and is not found.
+
+It also runs in a browser. Give each mount its own `createRoot`, in a container that is attached to the page and out of sight. The [storefront](/examples/storefront) does that, in an `inert` element off the screen.

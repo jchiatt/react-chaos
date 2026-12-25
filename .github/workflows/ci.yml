@@ -27,7 +27,6 @@ jobs:
         run: npm run check:pack
       - name: Install the tarball and render from CJS and ESM
         run: npm run smoke:pack
-      - run: npm run demo:build
 
   react-18:
     name: React 18

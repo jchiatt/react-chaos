@@ -25,11 +25,11 @@ Whether a part fails depends on three things and nothing else: the seed, the par
 
 - **The same seed breaks the same parts**, on every render, every reload and every machine. Send the link, and your colleague sees what you see.
 - **A new seed rolls again.** So does a reload, if you turn chaos on without a seed.
-- **A re-render does not roll again.** A part that rendered will not crash later because something unrelated changed.
+- **A re-render does not roll again.** A part that rendered will not crash later because something unrelated changed. When a part throws, React tries it once more, and StrictMode renders twice. They get the same answer too.
 
-Every instance of a component shares one decision: if `Card` fails, every `Card` fails, as with a real bug in `Card`. To vary it, give each its own `id`, such as ``id={`card-${item.id}`}``.
+Every instance of a component shares one decision: if `Card` fails, every `Card` fails, as with a real bug in `Card`. To vary it, give each its own `id`, such as ``id={`card-${item.id}`}``. React's `useId` will not do. Its value depends on where a component sits, so it changes when unrelated code does, and an old seed would then break something else.
 
-Always give an `id` if chaos will run in a production build. Without one, `withChaos` uses the component's name, and minifiers change those.
+Always give an `id` if chaos will run in a production build. Without one, `withChaos` uses the component's name, and minifiers change those. `Profile` becomes something like `fe`, which may be another name in the next build, or the name of another component as well.
 
 ## Break one part and nothing else
 
@@ -55,6 +55,6 @@ This was checked with Next.js 16.5 and the App Router, in `next dev` and in a pr
 
 ## Tell chaos from a real bug
 
-What a part throws is a `ChaosError`, with the `seed` and the `id` on it. Your error reporting can leave it out, or print the link that replays it:
+What a part throws is a `ChaosError`, with the `seed` and the `id` on it. If the seed decided, its message names both too, unless you set a `message` of your own. Your error reporting can leave it out, or print the link that replays it:
 
 <Sample file="turning-on/report.ts" title="report.ts" />

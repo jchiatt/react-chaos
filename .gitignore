@@ -1,11 +1,9 @@
 node_modules
 dist
 coverage
-demo/dist
 *.tgz
 *.log
 .DS_Store
-.netlify
 examples/*/dist
 __screenshots__
 .vitest-attachments
