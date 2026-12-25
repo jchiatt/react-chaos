@@ -23,6 +23,7 @@ import {
   UNBREAKABLE,
 } from '../src/gallery/corpus';
 import { random } from '../src/gallery/random';
+import type { ConditionId } from '../src/gallery/types';
 import { buildReport, resolveConditions } from '../src/gallery/run';
 
 const Button = (props: { children: string; variant?: string }) =>
@@ -133,6 +134,18 @@ describe('the condition plan', () => {
     ]);
   });
 
+  test('an id is not text to replace, however it is spelled', () => {
+    const rows = [{ member_id: 'm_1', userID: 'u_1', paid: 'Yes' }];
+    const plan = (condition: ConditionId) =>
+      planCell(defineCase(Table as never, { base: { rows }, data: ['rows'] } as never), condition, 's'); // prettier-ignore
+    expect(plan('pseudo').props.rows).toEqual([
+      { member_id: 'm_1', userID: 'u_1', paid: pseudoLocalize('Yes') },
+    ]);
+    expect(plan('base').expect[0]!.values).toEqual(['Yes']);
+    const many = plan('huge-data').props.rows as typeof rows;
+    expect(new Set(many.map((row) => row.member_id)).size).toBe(500);
+  });
+
   test('null-data nulls half of every field, keeping ids', () => {
     const nulled = planCell(table, 'null-data', 's').props.rows as Record<
       string,
@@ -156,6 +169,11 @@ describe('the condition plan', () => {
       [{ id: 'a', teamId: 7, name: 'Ann', age: 0, admin: false, note: '' }],
       [{ id: 'a', teamId: 7, name: null, age: null, admin: null, note: null }],
     ],
+    [
+      'one row with ids in every spelling, and words that end like one',
+      [{ _id: 'a', ID: 1, member_id: 7, userID: 8, ORG_ID: 9, paid: 1, PAID: 2, grid: 3 }],
+      [{ _id: 'a', ID: 1, member_id: 7, userID: 8, ORG_ID: 9, paid: null, PAID: null, grid: null }],
+    ], // prettier-ignore
     [
       'rows that already hold null',
       [

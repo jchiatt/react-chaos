@@ -1,0 +1,184 @@
+# Publishes react-chaos when package.json on master has a version that npm does
+# not have. CONTRIBUTING.md, "Releasing", says how to use it. npm trusts this
+# file by its name and the `npm` environment, so there is no token to keep.
+name: Publish
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions: {}
+
+# One release at a time, and never cut off half way. A run that is still waiting
+# gives way to a newer one, which publishes the version that master has by then.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Is there something to publish?
+    if: github.repository == 'jchiatt/react-chaos' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      commit: ${{ steps.check.outputs.commit }}
+      publish: ${{ steps.check.outputs.publish }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: check
+        run: node scripts/release.mjs check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # Runs other people's code (npm ci), so it may read the repository and no more.
+  build:
+    name: Build and check the package
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:pack
+      - run: mkdir packed && npm pack --pack-destination packed
+      - run: npm run smoke:pack -- 19 packed/*.tgz
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npm run test:browser -- --project gallery
+      - run: npm run test:browser -- --project forms
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: packed/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  # The same package file, on the other versions of Node and React it is for.
+  test:
+    name: Node ${{ matrix.node }}, React ${{ matrix.react }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - { node: 20, react: 19 }
+          - { node: 22, react: 19 }
+          - { node: 24, react: 18 }
+    env:
+      REACT: ${{ matrix.react }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: packed
+      - run: npm ci
+      - run: npm install --no-save "react@$REACT" "react-dom@$REACT"
+      - run: npm test
+      - run: npm run smoke:pack -- "$REACT" packed/*.tgz
+
+  # The only job that npm trusts. It installs nothing and builds nothing.
+  publish:
+    name: Publish to npm
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      integrity: ${{ steps.publish.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Trusted publishing needs npm 11.5.1 or later; Node 24 brings it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: packed
+      - id: publish
+        run: node scripts/release.mjs publish packed/*.tgz
+
+  # Also runs when an earlier run published this version and then stopped.
+  verify:
+    name: Install it from npm and use it
+    needs: [check, publish]
+    if: ${{ !cancelled() && needs.check.outputs.release == 'true' && (needs.publish.result == 'success' || needs.check.outputs.publish == 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node scripts/release.mjs wait "$INTEGRITY"
+        env:
+          INTEGRITY: ${{ needs.publish.outputs.integrity }}
+      - run: npm ci
+      - run: npm run smoke:pack -- 19 "react-chaos@$VERSION"
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+
+  release:
+    name: Tag it and write the GitHub release
+    needs: [check, verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node scripts/release.mjs release "$COMMIT"
+        env:
+          COMMIT: ${{ needs.check.outputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -1,7 +1,7 @@
 {
   "name": "react-chaos",
-  "version": "2.0.0",
-  "description": "Chaos engineering for your React apps: deterministic, seeded component failures to test your error boundaries.",
+  "version": "2.1.0",
+  "description": "Chaos engineering for React: find out what one crash takes down, which layouts break on real content, and where forms disagree with their schema.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -15,7 +15,11 @@
     "chaos-engineering",
     "error-boundary",
     "testing",
-    "resilience"
+    "resilience",
+    "fault-injection",
+    "fuzzing",
+    "form-testing",
+    "layout-testing"
   ],
   "type": "module",
   "main": "./dist/index.cjs",
@@ -66,6 +70,7 @@
   },
   "sideEffects": false,
   "files": [
+    "CHANGELOG.md",
     "dist",
     "experiment",
     "gallery",

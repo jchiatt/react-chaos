@@ -4,6 +4,12 @@ Chaos engineering for your React apps.
 
 React Chaos makes chosen components throw while they render, so you can see what your error boundaries really do before your users do. Each decision is seeded: the same seed breaks the same components every time, so any failure can be replayed, and a new seed rolls again. It is off unless you turn it on.
 
+With the same idea, it also answers three questions your tests may not ask:
+
+- **[What does one crash take down?](#measuring-the-blast-radius)** It fails each part in turn and shows which other parts of the page went with it.
+- **[Which layouts break on real content?](#finding-layout-breakage-the-disaster-gallery)** It renders your components with long labels, right-to-left text, missing data and 500 rows, and finds what is cut off or overlaps.
+- **[Where does a form disagree with its schema?](#fuzzing-forms)** It types awkward input into the real form and compares what the schema says, what the form shows and what it sends.
+
 Demo: [react-chaos.netlify.app](https://react-chaos.netlify.app/) (still the 2019 build until it is redeployed; the new demo is in [`demo/`](./demo)). Examples: [`examples/`](./examples).
 
 ## Install
@@ -13,6 +19,8 @@ npm install --save-dev react-chaos
 ```
 
 React 18 or 19. Ships ESM, CommonJS and TypeScript types.
+
+The blast radius, the Disaster Gallery and form fuzzing need react-chaos 2.1 or later; `npm ls react-chaos` shows what you have.
 
 ## Usage
 
@@ -197,8 +205,6 @@ import { Chaos, ChaosProvider } from 'react-chaos';
 
 ## Measuring the blast radius
 
-> New in 2.1, which is not published yet: the 2.0.0 package on npm does not have `SteadyState`, `react-chaos/experiment`, targeted `faults` or `readChaosFaultsFromLocation`.
-
 Trying seeds by hand answers Dail's question one guess at a time. `runBlastRadius` answers it for every chaos site at once, the way a chaos experiment should: define steady state, inject one fault, measure what broke, compare with the hypothesis, and repeat for every fault.
 
 Mark the parts of the page that matter to users with `<SteadyState id>`, next to the chaos sites you already have. A region belongs inside the boundary that should take it down:
@@ -360,8 +366,6 @@ A targeted `ChaosError` has `targeted: true`. A replay fails the site from its f
 
 ## Finding layout breakage: the Disaster Gallery
 
-> New in 2.1, which is not published yet: the 2.0.0 package on npm does not have `react-chaos/gallery`.
-
 Error boundaries are one way a component library fails. The other is quieter: a button that cuts off its German label, an ellipsis that hides a name for good, a table that pokes out of its column on a phone, an avatar that shows the browser's broken-image box. Visual-regression tools only flag a _change_ against a screenshot someone approved, so a button that has clipped since the day it shipped is the baseline. `react-chaos/gallery` renders each component under hostile conditions in a real browser and finds breakage that needs no baseline: text cut off is broken on sight.
 
 Name each component's normal props, and which of them hold text, images or rows:
@@ -501,8 +505,6 @@ A slot whose value never reached the screen (not as rendered text, nor as `title
 - The live gallery measures each cell in place, so the page around it must not clip or cover it while it runs.
 
 ## Fuzzing forms
-
-> New, not published yet: `react-chaos/forms` is not in 2.0.0 on npm.
 
 A form makes three promises about every value: the schema accepts it or refuses it, the form shows the same answer, and what it submits is what the schema parsed. They break in quiet ways. A browser rewrites input before your schema sees it, and the defaults of schemas and inputs disagree with each other. Stock Zod 4.6.7 in real Chromium and Firefox, with no app code at all:
 

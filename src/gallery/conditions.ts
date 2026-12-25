@@ -87,10 +87,11 @@ const CONTAINER_CONDITIONS = new Set<ConditionId>([
 ]);
 
 /** Keys that identify a row: kept unique when rows repeat, kept when others are nulled. */
-const IDENTITY_KEY = /^(id|key|uuid|guid|_id)$|Id$/;
-/** Keys that are not shown text: identities and resource URLs. Never made hostile. */
-const ID_KEY =
-  /^(id|key|uuid|guid|_id)$|Id$|^(href|url|src|to)$|(Url|Src|Href)$/;
+const IDENTITY_KEY = /^(key|uuid|guid)$|(^|_)id$|Id$|(^|[a-z\d_])ID$/;
+/** Keys that hold a resource's URL. */
+const URL_KEY = /^(href|url|src|to)$|(Url|Src|Href)$/;
+/** Text that is shown, so made hostile and looked for: not an identity or a URL. */
+const isShown = (key: string) => !IDENTITY_KEY.test(key) && !URL_KEY.test(key);
 
 /** Plans one cell: which props it renders with and what the container looks like. */
 export function planCell(
@@ -285,9 +286,7 @@ function mapStrings(row: unknown, fn: (text: string) => string): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row))
     out[key] =
-      typeof value === 'string' && value && !ID_KEY.test(key)
-        ? fn(value)
-        : value;
+      typeof value === 'string' && value && isShown(key) ? fn(value) : value;
   return out;
 }
 
@@ -305,7 +304,7 @@ function visibleStrings(rows: unknown[]): string[] | null {
   for (const row of rows.slice(0, 20)) {
     if (row && typeof row === 'object' && !Array.isArray(row)) {
       for (const [key, value] of Object.entries(row))
-        if (!ID_KEY.test(key)) take(value);
+        if (isShown(key)) take(value);
     } else take(row);
     if (out.length >= 40) break;
   }

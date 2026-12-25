@@ -3,8 +3,12 @@
 # repo, and renders with it from both CommonJS and ESM, from both at once (in
 # Node and in a bundle), and type-checks the packed declarations.
 # Usage: npm run build && sh scripts/pack-smoke.sh [react-version]
+#        sh scripts/pack-smoke.sh react-version package
+# The package is a tarball that is already packed, or react-chaos@<version> to
+# install it from the registry.
 set -eu
 REACT_VERSION="${1:-19}"
+PACKAGE="${2:-}"
 # React 18 is checked against the oldest types it supports.
 # Those depend on @types/scheduler@*, whose 0.23+ dropped 'scheduler/tracing',
 # so pin the release they shipped with.
@@ -16,13 +20,17 @@ ROOT="$(pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-TARBALL="$(npm pack --silent --pack-destination "$WORK")"
-echo "packed $TARBALL:"
-tar -tzf "$WORK/$TARBALL" | sed 's/^/  /'
+[ -n "$PACKAGE" ] || PACKAGE="$WORK/$(npm pack --silent --pack-destination "$WORK")"
+if [ -f "$PACKAGE" ]; then
+  PACKAGE="$(realpath "$PACKAGE")"
+  echo "$PACKAGE:"
+  tar -tzf "$PACKAGE" | sed 's/^/  /'
+fi
+echo "installing $PACKAGE"
 
 cd "$WORK"
 npm init -y >/dev/null
-npm install --silent --no-audit --no-fund "./$TARBALL" "react@$REACT_VERSION" "react-dom@$REACT_VERSION" $TYPES
+npm install --silent --no-audit --no-fund "$PACKAGE" "react@$REACT_VERSION" "react-dom@$REACT_VERSION" $TYPES
 
 cat > check.cjs <<'JS'
 const React = require('react');
