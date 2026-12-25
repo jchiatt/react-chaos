@@ -27,7 +27,8 @@ export interface LiveRegion {
   id: string;
   scope: Scope;
   requires: readonly string[];
-  /** One per mounted region, kept while its scope or `requires` change. */
+  available: boolean;
+  /** One per mounted region, kept while its scope, `requires` or availability change. */
   token: object;
 }
 
@@ -113,9 +114,10 @@ export class Recorder implements Sweep {
     id: string,
     scope: Scope,
     requires: readonly string[],
+    available: boolean,
     token: object,
   ): () => void {
-    const region = { id, scope, requires, token };
+    const region = { id, scope, requires, available, token };
     this.regions.set(token, region);
     this.saw('region', id);
     return () => {
@@ -196,27 +198,31 @@ function Site({
 function Region({
   id,
   requires,
+  available,
   children,
 }: {
   id: string;
   requires?: readonly string[] | undefined;
+  available?: boolean | undefined;
   children?: ReactNode;
 }): ReactElement {
   const recorder = useRecorder();
   const scope = useContext(ScopeContext);
   const [token] = useState(() => ({}));
   const requiresKey = (requires ?? []).join('\u0000');
-  // Registers what is committed now: a new scope or `requires` replaces the
-  // old registration, and unmounting removes it.
+  const usable = available ?? true;
+  // Registers what is committed now: a new scope, `requires` or availability
+  // replaces the old registration, and unmounting removes it.
   useEffect(
     () =>
       recorder.region(
         id,
         scope,
         requiresKey ? requiresKey.split('\u0000') : [],
+        usable,
         token,
       ),
-    [recorder, id, scope, requiresKey, token],
+    [recorder, id, scope, requiresKey, usable, token],
   );
   return <Inside scope={scope} kind="region" id={id} children={children} />;
 }

@@ -180,6 +180,17 @@ export async function runBlastRadius(
     );
   }
   checkUnique(baseline.regions, problems);
+  const unavailableBaseline = baseline.regions.filter(
+    (region) => !region.available,
+  );
+  for (const id of new Set(unavailableBaseline.map((region) => region.id))) {
+    problems.push(`The region "${id}" is not available in the steady state.`);
+  }
+  const baselineUp = new Set(
+    baseline.regions
+      .filter((region) => region.available)
+      .map((region) => region.id),
+  );
   const sites = idsInTreeOrder(baseline.sites, 'site', baseline.recorder);
   const regionIds = idsInTreeOrder(
     baseline.regions,
@@ -231,7 +242,9 @@ export async function runBlastRadius(
       const before = [...recorder.regions.values()];
       checkUnique(before, problems);
       const missing = regionIds.filter(
-        (id) => !before.some((region) => region.id === id),
+        (id) =>
+          baselineUp.has(id) &&
+          !before.some((region) => region.id === id && region.available),
       );
       if (missing.length && !crash) {
         problems.push(
@@ -242,9 +255,11 @@ export async function runBlastRadius(
       // mounts later renders as usual and the row stays unreached.
       const injected = inject(recorder, fault);
       if (injected) await settle(recorder, `with "${fault}" failing`);
-      const gone = before.filter(
-        (region) => !recorder.regions.has(region.token),
-      );
+      const gone = before.filter((region) => {
+        if (!region.available) return false;
+        const current = recorder.regions.get(region.token);
+        return !current || !current.available;
+      });
       const after = recorder.escapes.filter((e) => e.afterFault);
       const stray = after.find((e) => !e.injected);
       if (stray) {
@@ -255,7 +270,11 @@ export async function runBlastRadius(
       const escaped = after.some((e) => e.injected);
       const reached =
         injected && !stray && (escaped || recorder.confirmed.length > 0);
-      const down = new Set([...missing, ...gone.map((region) => region.id)]);
+      const down = new Set([
+        ...missing,
+        ...unavailableBaseline.map((region) => region.id),
+        ...gone.map((region) => region.id),
+      ]);
       const violations = reached
         ? judge(fault, before, gone, recorder.confirmed).sort(
             (x, y) => regionIds.indexOf(x.region) - regionIds.indexOf(y.region),

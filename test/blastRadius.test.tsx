@@ -182,6 +182,86 @@ describe('runBlastRadius', () => {
     ]);
   });
 
+  test('a region that says it is unavailable counts as down', async () => {
+    function DisabledCheckout() {
+      const [cardWorks, setCardWorks] = useState(true);
+      return (
+        <>
+          <ErrorBoundary
+            fallback={<p>The card field did not load.</p>}
+            onError={() => setCardWorks(false)}
+          >
+            <SteadyState id="card">
+              <Chaos id="card-input">
+                <input aria-label="Card number" />
+              </Chaos>
+            </SteadyState>
+          </ErrorBoundary>
+          <SteadyState id="pay" requires={['card']} available={cardWorks}>
+            <button disabled={!cardWorks}>Pay</button>
+          </SteadyState>
+        </>
+      );
+    }
+    const report = await sweep(<DisabledCheckout />);
+    expect(report.ok).toBe(true);
+    expect(rowOf(report, 'card-input')).toEqual({
+      fault: 'card-input',
+      outcome: 'contained',
+      regions: { card: 'down', pay: 'down' },
+      violations: [],
+      replay: '?chaos-fault=card-input',
+    });
+  });
+
+  test('a region that is unavailable in the steady state is a problem', async () => {
+    const report = await sweep(
+      <Boundary>
+        <SteadyState id="card">
+          <Chaos id="card-input">card</Chaos>
+        </SteadyState>
+        <SteadyState id="pay" requires={['card']} available={false}>
+          Pay
+        </SteadyState>
+      </Boundary>,
+    );
+    expect(report.problems).toContain(
+      'The region "pay" is not available in the steady state.',
+    );
+    expect(rowOf(report, 'card-input').regions).toEqual({
+      card: 'down',
+      pay: 'down',
+    });
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region made unavailable by an unrelated fault is spread', async () => {
+    function DisabledByHeader() {
+      const [payWorks, setPayWorks] = useState(true);
+      return (
+        <>
+          <ErrorBoundary fallback={null} onError={() => setPayWorks(false)}>
+            <SteadyState id="header">
+              <Chaos id="header">header</Chaos>
+            </SteadyState>
+          </ErrorBoundary>
+          <SteadyState id="card">card</SteadyState>
+          <SteadyState id="pay" requires={['card']} available={payWorks}>
+            <button disabled={!payWorks}>Pay</button>
+          </SteadyState>
+        </>
+      );
+    }
+    const report = await sweep(<DisabledByHeader />);
+    const row = rowOf(report, 'header');
+    expect(row.outcome).toBe('violated');
+    expect(row.regions).toEqual({ header: 'down', card: 'up', pay: 'down' });
+    expect(row.violations.map((v) => [v.region, v.kind])).toEqual([
+      ['pay', 'spread'],
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
   test('a fault no boundary catches escapes and takes every region down', async () => {
     const report = await sweep(<Shop bug="bare-header" />);
     const row = rowOf(report, 'header');

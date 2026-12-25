@@ -15,6 +15,12 @@ export interface SteadyStateProps {
    * is a half-working form, and the blast radius reports it.
    */
   requires?: readonly string[] | undefined;
+  /**
+   * Whether the part can be used right now. Defaults to true. A region that is
+   * not available counts as down during a sweep even though its children stay
+   * mounted, so a control disabled after a crash is not reported as half-alive.
+   */
+  available?: boolean | undefined;
   children?: ReactNode;
 }
 
@@ -27,11 +33,12 @@ export interface SteadyStateProps {
 export function SteadyState({
   id,
   requires,
+  available = true,
   children,
 }: SteadyStateProps): ReactElement {
   const { sweep } = useContext(ChaosContext);
   return sweep ? (
-    createElement(sweep.Region, { id, requires }, children)
+    createElement(sweep.Region, { id, requires, available }, children)
   ) : (
     <>{children}</>
   );

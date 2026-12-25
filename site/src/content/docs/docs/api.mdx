@@ -52,10 +52,11 @@ A probability outside 0 to 1, or `NaN`, throws a `RangeError`.
 
 Marks a part of the page whose survival a [blast radius](/docs/blast-radius) measures. At any other time it renders its children and nothing else.
 
-| Prop       | Meaning                                                                               |
-| ---------- | ------------------------------------------------------------------------------------- |
-| `id`       | A name for the part. No two on the screen may share one.                              |
-| `requires` | Ids of parts it is no use without. When one of them goes down, it has to go down too. |
+| Prop        | Meaning                                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `id`        | A name for the part. No two on the screen may share one.                                                                       |
+| `requires`  | Ids of parts it is no use without. When one of them goes down, it has to go down too.                                          |
+| `available` | Whether the part can be used right now. `false` counts the region as down while its children stay mounted. Defaults to `true`. |
 
 ### `ChaosError`
 
