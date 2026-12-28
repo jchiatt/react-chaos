@@ -305,6 +305,41 @@ describe('runBlastRadius', () => {
     expect(report.ok).toBe(false);
   });
 
+  test('a region that first appears before a later crash, and is unavailable, is a problem', async () => {
+    let mounts = 0;
+    const Promo = () =>
+      mounts === 1 ? null : (
+        <SteadyState id="promo" available={false}>
+          promo
+        </SteadyState>
+      );
+    const report = await sweep(
+      <>
+        <Boundary>
+          <SteadyState id="card">
+            <Chaos id="card-input">card</Chaos>
+          </SteadyState>
+        </Boundary>
+        <Promo />
+      </>,
+      {
+        mount: (element) => {
+          mounts++;
+          return mount(element);
+        },
+      },
+    );
+    expect(rowOf(report, 'card-input')).toMatchObject({
+      outcome: 'contained',
+      regions: { card: 'down' },
+      violations: [],
+    });
+    expect(report.problems).toEqual([
+      'Before "card-input" was injected, "promo" was not available; a region has to be available before a crash to be judged.',
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
   test('a region made unavailable by an unrelated fault is spread', async () => {
     function DisabledByHeader() {
       const [payWorks, setPayWorks] = useState(true);

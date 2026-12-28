@@ -251,6 +251,14 @@ export async function runBlastRadius(
           `Before "${fault}" was injected, "${changed.join('", "')}" was not up as in the baseline, so it was not judged.`,
         );
       }
+      // A region the baseline did not have is in no row, so name it here.
+      for (const { id, available } of onScreen) {
+        if (!available && !regionIds.includes(id)) {
+          problems.push(
+            `Before "${fault}" was injected, "${id}" was not available; a region has to be available before a crash to be judged.`,
+          );
+        }
+      }
       // A fault with no site on screen is not injected, so a site that
       // mounts later renders as usual and the row stays unreached.
       const injected = inject(recorder, fault);
