@@ -119,6 +119,8 @@ Violations:
     replay: ?chaos-fault=card-input
 ```
 
+From 2.2 on, [`runRecovery`](https://reactchaos.dev/docs/blast-radius#check-the-way-back) also checks that "Try again" brings the page back.
+
 Guide: [Blast radius](https://reactchaos.dev/docs/blast-radius).
 
 ## Finding layout breakage: the Disaster Gallery

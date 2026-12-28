@@ -1,0 +1,18 @@
+---
+/** Code on a page outside the guides, in the site's own two themes. */
+import { Code } from 'astro:components';
+import { sample } from './sources';
+
+interface Props {
+  file: string;
+  region?: string;
+}
+const { file, region } = Astro.props;
+---
+
+<Code
+  code={sample(file, region)}
+  lang="tsx"
+  themes={{ light: 'github-light-default', dark: 'github-dark-default' }}
+  defaultColor={false}
+/>

@@ -1,0 +1,85 @@
+---
+import Install from '../../components/Install.astro';
+import Output from '../../components/Output.astro';
+import PageCode from '../../components/PageCode.astro';
+import Page from '../../layouts/Page.astro';
+import '../../styles/article.css';
+---
+
+<Page
+  title="React Chaos 2.2 checks that it comes back"
+  description="Find the “Try again” that leads nowhere, and tell a blast radius about a button you disabled on purpose."
+>
+  <div class="article">
+    <h1>2.2 checks that it comes back</h1>
+    <p class="lead">
+      2.1 tells you what a crash takes down with it. Many fallbacks then offer a way out, a “Try
+      again”. With 2.2 your test presses it, and fails when a part of the page stays down.
+    </p>
+
+    <h2>A “Try again” that leads nowhere</h2>
+    <div class="prose">
+      <p>
+        <code>runRecovery</code> does what <code>runBlastRadius</code> does, and then goes on. After each
+        crash it lets the broken part work again, calls <code>recover</code> to do what a person would do,
+        and expects every part that was up before to be up again:
+      </p>
+    </div>
+    <PageCode file="blast-radius/way-back.test.tsx" region="test" />
+    <div class="prose">
+      <p>
+        This checkout has a “Try again” that works, and it disables its Pay button when the card field
+        crashes. The test fails:
+      </p>
+    </div>
+    <Output file="samples/way-back.txt" label="The way back of the checkout" />
+    <div class="prose">
+      <p>
+        “Try again” brought the card field back, but nothing enabled the button again.
+        So <code>pay</code> is <code>stuck</code>, and nobody can pay until they reload the page. A fallback
+        with no button at all is found too. <a href="/docs/blast-radius#check-the-way-back">The guide</a> has
+        the whole test, and the line that mends the page.
+      </p>
+    </div>
+
+    <h2>A button you disabled on purpose</h2>
+    <div class="prose">
+      <p>
+        2.1 had a complaint about that same page: the Pay button is still there after the card field has
+        crashed, so it called the button <code>half-alive</code>. Now you can say when a part can be used,
+        with <code>available</code>:
+      </p>
+    </div>
+    <PageCode file="blast-radius/way-back.test.tsx" region="pay" />
+    <div class="prose">
+      <p>
+        With <code>available={'{false}'}</code> the part counts as down, and stays on the page. That hides no
+        mistake: a part you disable that has nothing to do with the crash is still reported, and so is one
+        that was out of use before it. <a href="/docs/blast-radius#a-button-that-is-disabled-on-purpose"
+          >More in the guide</a
+        >.
+      </p>
+    </div>
+
+    <h2>How to upgrade</h2>
+    <Install command="npm install --save-dev react-chaos@latest" />
+    <div class="prose">
+      <p>
+        Your tests keep their verdicts. One line of the printed report changed, and two rare cases in
+        TypeScript need a small edit: <a href="/releases#v2.2.0">the release notes</a> have all three.
+      </p>
+    </div>
+
+    <h2>Who helped</h2>
+    <div class="prose">
+      <p>
+        <a href="https://github.com/BalderSKY">BalderSKY</a> built <code>available</code>, in <a
+          href="https://github.com/jchiatt/react-chaos/pull/81">#81</a
+        >. Thank you!
+      </p>
+      <p>
+        Found something? <a href="https://github.com/jchiatt/react-chaos/issues">Open an issue</a>.
+      </p>
+    </div>
+  </div>
+</Page>

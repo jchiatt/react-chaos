@@ -16,9 +16,10 @@ export interface SteadyStateProps {
    */
   requires?: readonly string[] | undefined;
   /**
-   * Whether the part can be used right now. Defaults to true. A region that is
-   * not available counts as down during a sweep even though its children stay
-   * mounted, so a control disabled after a crash is not reported as half-alive.
+   * Whether this part can be used. Default true. Pass false while it is on the
+   * page but out of use, such as a Pay button you disabled because the card
+   * input failed: it then counts as down, and its children stay mounted. With
+   * nothing broken it has to be true, or a sweep reports a problem.
    */
   available?: boolean | undefined;
   children?: ReactNode;
@@ -27,13 +28,14 @@ export interface SteadyStateProps {
 /**
  * Marks a region whose survival a blast-radius sweep measures. It renders its
  * children and nothing else; outside a sweep it does nothing at all. The
- * region is up while it is mounted and committed, so a boundary that swaps it
- * for a fallback takes it down.
+ * region is up while it is mounted, committed and available, so a boundary that
+ * swaps it for a fallback takes it down, and so does the app with
+ * `available={false}`.
  */
 export function SteadyState({
   id,
   requires,
-  available = true,
+  available,
   children,
 }: SteadyStateProps): ReactElement {
   const { sweep } = useContext(ChaosContext);

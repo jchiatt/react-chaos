@@ -37,7 +37,7 @@ The sweep needs to know two things about a page.
 
 **What can crash.** Wrap it in [`<Chaos id>`](/docs/api#chaos), or use `withChaos` or `useChaos`. These do nothing until chaos is turned on.
 
-**What has to survive.** Wrap each part that matters to a user in `<SteadyState id>`, inside the boundary that should take it down. If a part is no use without another, say so with `requires`. `<SteadyState>` renders its children and nothing else.
+**What has to survive.** Wrap each part that matters to a user in `<SteadyState id>`, inside the boundary that should take it down. If a part is no use without another, say so with `requires`. If you disable a part instead of removing it, [say that with `available`](#a-button-that-is-disabled-on-purpose). `<SteadyState>` renders its children and nothing else.
 
 Then give `runBlastRadius` the page and a way to mount it. It finds every site and region on the page, so there is no list to keep. `react-chaos/experiment` is a separate import, so only your tests load it.
 
@@ -45,12 +45,13 @@ Then give `runBlastRadius` the page and a way to mount it. It finds every site a
 
 Each row is one crash. Each column is one part of the page.
 
-| Mark                    | Means                                                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------------- |
-| <Mark kind="up" />      | The part stayed up.                                                                                |
-| <Mark kind="down" />    | It went down, and it was allowed to: the crash was in it, or in something it needs or sits inside. |
-| <Mark kind="broken" />  | A hypothesis is broken: a part that should have stood fell, or one that should have fallen stood.  |
-| <Mark kind="unknown" /> | The crash was not reached, so the row proves nothing.                                              |
+| Mark                    | Means                                                                                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <Mark kind="up" />      | The part stayed up.                                                                                                                                                                         |
+| <Mark kind="down" />    | It went down, and it was allowed to: the crash was in it, or in something it needs or sits inside. Or it was down before the crash already: then a problem names it, and it was not judged. |
+| <Mark kind="back" />    | Only when you [check the way back](#check-the-way-back): it went down, was allowed to, and is up again.                                                                                     |
+| <Mark kind="broken" />  | A hypothesis is broken: a part that should have stood fell, one that should have fallen stood, or one that should have come back did not.                                                   |
+| <Mark kind="unknown" /> | The crash was not reached, so the row proves nothing.                                                                                                                                       |
 
 This is a [small shop](/examples/storefront) with two boundaries in the wrong place:
 
@@ -58,21 +59,55 @@ This is a [small shop](/examples/storefront) with two boundaries in the wrong pl
 
 - **`spread`** means a part went down although the crash was outside it. The bag and the recommendations share one boundary, so either takes the other with it. Give each its own.
 - **`half-alive`** means a part stayed up although something it requires went down. The Pay button outlived the card field. Move the boundary up, around both.
+- **`stuck`** means a part is not up again after the crash was over. You see it only when you [check the way back](#check-the-way-back).
 
-A row ends in one of four outcomes: `contained`, `violated`, `escaped` when no boundary caught the error and the whole app went down, or `unreached`. Only a report where every row is `contained` is `ok`.
+A row ends in one of four outcomes: `contained`, `violated`, `escaped` when no boundary caught the error and the whole app went down, or `unreached`. Only a report where every row is `contained` is `ok`. When you check the way back, each row also says `nothing stuck`, `stuck` or `way back not checked`, or names the parts it could not check, as in `way back of "card" not checked`. And <Mark kind="down" label="the circle" /> is left only where it was not checked.
 
 ## Replay one crash
 
 Each finding ends in a link such as `?chaos-fault=card-input`. [Read it in your app](/docs/turning-chaos-on#break-one-part-and-nothing-else), and that part alone crashes in front of you, every time. It crashes as the page loads, where the sweep crashes it once the page is on the screen. Boundaries catch both the same way.
 
+The part goes on failing for as long as the link is open. So "Try again" crashes again there, even on a page where it works.
+
 The [API reference](/docs/api#runblastradiusapp-options) has the options and the shape of the report.
+
+## Check the way back
+
+If "Try again" works, a crash is a hiccup. If it leads nowhere, people have to reload the page, and lose what they typed. `runBlastRadius` calls both `contained`. `runRecovery` finds out which it is. It needs react-chaos 2.2 or newer.
+
+Here the card field has a boundary of its own. When the field crashes, the page offers to try again, and [disables the Pay button](#a-button-that-is-disabled-on-purpose) meanwhile:
+
+<Sample file="blast-radius/way-back.test.tsx" region="page" />
+
+Call `runRecovery` in place of `runBlastRadius`, and say in `recover` what a person would do next:
+
+<Sample file="blast-radius/way-back.test.tsx" region="test" />
+
+It breaks each part in turn and reports what falls, as `runBlastRadius` does. After each crash it goes on: it lets the crashed part work again, calls `recover`, and waits for the page to settle. Then every part that was up before the crash has to be up again. This page fails:
+
+<Output file="samples/way-back.txt" label="The way back of the checkout" />
+
+"Try again" did bring the card field back. But nothing enabled the Pay button again, so `pay` is `stuck`, and nobody can pay. Enable it when the boundary starts over:
+
+<Sample file="blast-radius/way-back-fixed.test.tsx" region="fixed" />
+
+Now both come back, and the test passes.
+
+Some things to know:
+
+- **A fallback with no button is found too.** Testing Library throws when there is nothing to press. The report then says that `recover` failed and what it was looking for, and the sweep goes on with the next crash.
+- **Wait for what has to load.** A page that shows a spinner looks settled. If "Try again" loads something, make `recover` async and wait in it until that is there.
+- **Some parts may stay away until the next visit.** Name their crashes in `except`, such as `except: ['recommendations']`. Their rows say `way back not checked`.
+- **Only parts you marked are looked at.** Put a `<SteadyState>` around what can crash, inside its boundary. Without one, nobody notices that it stayed away.
+- **Give a stand-in an `id` of its own.** If a fallback shows something in place of the lost part, such as a simpler card field, under the same `id`, nobody can tell which of the two is on the screen, and the report says so.
+- **The link does not show the way back.** `?chaos-fault=card-input` shows the crash and the fallback. The card field goes on failing there, whatever you press.
 
 ## What it cannot do
 
 - **It breaks only what is on the screen.** A part that appears after a click is not found. Name it in `faults`, and the report shows it as `unreached`, so nobody takes it for a pass.
 - **It breaks only rendering**, the kind of error a boundary catches. Event handlers, effects and requests are not touched.
-- **It assumes a mounted part is usable unless you say otherwise.** A button that you disable when it is no use is still mounted, so pass `available={false}` to its `<SteadyState>`. [A button that is disabled on purpose](#a-button-that-is-disabled-on-purpose).
-- **It does not check whether a crashed part can come back.** A fallback with a "Try again" that works and one that leads nowhere are both `contained`. [Issue 79](https://github.com/jchiatt/react-chaos/issues/79) is about that.
+- **It cannot see that a part is out of use.** It takes a part for up as long as it is mounted, so a button that you disable is reported, unless you [say so with `available`](#a-button-that-is-disabled-on-purpose).
+- **`runBlastRadius` does not say whether a crashed part can come back.** [`runRecovery`](#check-the-way-back) does. It looks at which parts are up again, and not at what is in their fields, so it does not see that people lost what they typed.
 - **It needs patience with Suspense.** React keeps a fallback on the screen for up to 300 ms after it appears (500 ms in React 18), so give such an app a `quietMs` of about 400 (600 in React 18), or its own `settle`.
 - **It waits in real time.** With fake timers, pass `settle`.
 - **`useChaos` cannot see what its component renders**, so a region inside that component looks as if it were outside. Give the region the same `id`, or use `<Chaos>` or `withChaos`.
@@ -80,27 +115,41 @@ The [API reference](/docs/api#runblastradiusapp-options) has the options and the
 
 ### A button that is disabled on purpose
 
-Say you do put the boundary around the card field alone, and disable the Pay button when the card field crashes. Nobody can pay without a card, so the page is right. Because the button stays mounted, the sweep would report `pay` as `half-alive` unless its region is told that it cannot be used right now. Pass `available={false}` to its `<SteadyState>`:
+Say you do put the boundary around the card field alone, and disable the Pay button when the card field crashes. Nobody can pay without a card, so the page is right. But the button is still mounted, so the sweep takes it for up and reports `pay` as `half-alive`.
+
+Say when the button can be used, with `available`. This needs react-chaos 2.2 or newer:
 
 <Sample file="blast-radius/disabled.test.tsx" region="checkout" />
 
-The row is then `contained`, and the button keeps its mounted state.
+With `available={false}` the button counts as down, so the row is `contained`. The button stays on the page and keeps its state. Outside a sweep `available` does nothing.
+
+Four things to know:
+
+- **It does not hide a mistake.** If you disable a part that has nothing to do with the crash, the sweep reports `spread`, as if the part had gone.
+- **A part has to be available before the crash to be judged.** If the button also waits for a card number, it is out of use from the start, and no crash can show what happens to it. The report names it as a problem and is not `ok`. So pass only what a crash changes: `available={cardWorks}`, and not `available={cardWorks && cardNumber !== ''}`.
+- **A part that is closed at rest, such as a menu, is not available either.** To judge it, sweep the page with it open. Otherwise leave it unmarked.
+- **It speaks for one part only.** If there is another `<SteadyState>` inside, give that its own `available`.
 
 ## How a sweep decides
 
-It mounts the page once with nothing broken, waits until it settles, and collects every site and region on the screen. A site is what you wrapped in chaos, a region is a `<SteadyState>`. Then, for each site, it mounts the page afresh, waits, breaks that site, waits again, and looks at what is left.
+It mounts the page once with nothing broken, waits until it settles, and collects every site and region on the screen. A site is what you wrapped in chaos, a region is a `<SteadyState>`. Then, for each site, it mounts the page afresh, waits, breaks that site, waits again, and looks at what is left. `runRecovery` goes on from there: it ends the crash, calls `recover`, waits once more, and looks at what is back.
 
-The page has settled when, for `quietMs`, no site or region has come or gone and no crash has been thrown. Only what React has put on the screen counts, so StrictMode's second render and React's own retries change nothing.
+The page has settled when, for `quietMs`, no site or region has come or gone, no `available` has changed and no crash has been thrown. Only what React has put on the screen counts, so StrictMode's second render and React's own retries change nothing.
 
 These are all the rules:
 
 - **Broken** means that every instance of the site on the screen renders again at once, and throws. Sites may share an `id`, and then crash together.
 - **Reached** means there is proof of the crash. An instance that was on the screen threw, and React then took it off the screen, as a boundary does when it shows its fallback. Or the error got past every boundary. Without either, the row is `unreached`.
-- **Down** means that a region was on the screen before the crash and has unmounted or become unavailable (`available={false}`) since. What counts is where it was and what it required before the crash. Changing `requires` later is not going down.
+- **Down** means that a region was up before the crash, and has unmounted since or now has `available={false}`. What counts is where it was and what it required before the crash. Changing `requires` later is not going down.
+- **Two moments count**: just before the crash, and once the page has settled after it. A part that is not `available` for a moment, and is again by then, is `up`. One that was unmounted and mounted anew is `down`.
+- **A region with `available={false}` before the crash** is not judged, and a problem names it. Its cell says `down`, and that does not mean that it was allowed to fall. If it was not there the first time, it has no column. A region inside it is judged, if that one is available.
 - **A region may go down** when it has the crash's `id`, when the crash is inside it, or when it is inside the site that crashed. From there, so may a region that sits inside or requires one that did go down, and was allowed to. Nothing else gives permission. A region that stayed up excuses no other, and neither does one that fell without permission.
 - **`spread`** is any other region that went down. A loss is reported once, at its source. If the bag is lost and the checkout needs the bag, only the bag is reported. If two lost regions need each other, both are.
 - **`half-alive`** is a region that stayed up although one it requires went down.
 - **`escaped`** means that no boundary caught the crash, so the whole app went down. That fails, whatever the regions did.
+- **The way back** is checked only by `runRecovery`, and only after a crash that was reached and did not escape. What the rules above found stays; the way back can only add to it. When the crash ends, every instance of the site renders as usual again.
+- **Back** means that a region with that `id` is up, the same one or a new one.
+- **`stuck`** is a region that was up before the crash and is not up after `recover`. Either it went down and none with its `id` is up, or it survived the crash and was lost on the way back. Each one is reported, and the row is `violated`.
 
 ### When a crash is not reached
 
@@ -115,11 +164,16 @@ Name the sites you expect in `faults`, and one that quietly stopped rendering is
 These are listed as problems, and a report with a problem is never `ok`:
 
 - The page has no sites or no regions.
-- A region `id` is on the screen twice. In a list, give each its own, such as ``id={`item-${id}`}``.
+- A region `id` is on the screen twice, even if one of the two is not available. In a list, give each its own, such as ``id={`item-${id}`}``.
 - A region requires one that did not render.
+- A region has `available={false}` with nothing broken: the first time, or before a crash.
 - The page crashed with nothing broken, or was still changing after `timeoutMs`.
-- A region that was there the first time is missing before a crash.
+- A region that was up the first time is not up before a crash.
 - Some other error got past every boundary during a crash. That row is `unreached`.
+- `recover` threw an error, or its promise was rejected. The sweep still looks at what is back, and then goes on.
+- A part went down, its fallback showed a region with the same `id`, and one with that `id` is up after `recover`. That may be the part or the stand-in, so give the stand-in its own.
+- An error got past every boundary on the way back. That row is `violated`.
+- `except` names something that is not a crash of this sweep.
 
 ### Where you can run it
 

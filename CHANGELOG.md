@@ -1,5 +1,47 @@
 # Changelog
 
+## 2.2.0
+
+2.1 tells you what a crash takes down with it. 2.2 also checks that it comes back.
+
+### Find a "Try again" that leads nowhere
+
+`runRecovery` from `react-chaos/experiment` does what `runBlastRadius` does, and then goes on. After each crash it lets the broken part work again, calls your `recover` function to do what a person would do, and expects every part that was up before to be up again. One that is not is `stuck`:
+
+```tsx
+const report = await runRecovery(<Checkout />, {
+  mount: (element) => render(element),
+  recover: () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' })),
+});
+expect(report.ok, formatBlastRadius(report)).toBe(true);
+```
+
+It finds a Pay button that stays disabled after the card field is back, and a fallback that has no button at all. If a part may stay away until the next visit, name its crash in `except`. [The guide](https://reactchaos.dev/docs/blast-radius#check-the-way-back) has a test you can copy.
+
+### Say that a part is out of use
+
+If the card field crashes and your page disables the Pay button, the page is right. But 2.1 called the button `half-alive`, because it was still mounted. Now you can say when a part can be used:
+
+```tsx
+<SteadyState id="pay" requires={['card']} available={cardWorks}>
+  <button disabled={!cardWorks}>Pay</button>
+</SteadyState>
+```
+
+With `available={false}` the part counts as down, and stays mounted. It does not hide a mistake: disabling a part that has nothing to do with the crash is still reported. A part has to be available before the crash to be judged, so one that is not is named as a problem, and the report is not `ok`. [More in the guide](https://reactchaos.dev/docs/blast-radius#a-button-that-is-disabled-on-purpose).
+
+[@BalderSKY](https://github.com/BalderSKY) built `available`, in [#81](https://github.com/jchiatt/react-chaos/pull/81). Thank you!
+
+### Upgrading
+
+`npm install --save-dev react-chaos@latest`. Your tests keep their verdicts: nothing changes in a report until you use `available` or `runRecovery`, except for one line of print. When a part was already gone before a crash, the legend under the table now says "down, allowed or not judged", because it was not judged. A snapshot of such a report needs an update.
+
+Two rare cases in TypeScript:
+
+- `formatBlastRadius` now takes either report. A function you typed as `typeof formatBlastRadius`, but that takes only a `BlastRadiusReport`, has to accept a `RecoveryReport` too.
+- `SteadyStateProps` has a new optional `available`. If an interface of yours extends it and already has an `available` of another type, use `Omit<SteadyStateProps, 'available'>`.
+
 ## 2.1.0
 
 2.0 could break a component on purpose. 2.1 tells you what broke with it. It adds three tools, each with its own import, so your app's bundle does not carry them.
