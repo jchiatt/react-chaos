@@ -52,10 +52,11 @@ A probability outside 0 to 1, or `NaN`, throws a `RangeError`.
 
 Marks a part of the page whose survival a [blast radius](/docs/blast-radius) measures. At any other time it renders its children and nothing else.
 
-| Prop       | Meaning                                                                               |
-| ---------- | ------------------------------------------------------------------------------------- |
-| `id`       | A name for the part. No two on the screen may share one.                              |
-| `requires` | Ids of parts it is no use without. When one of them goes down, it has to go down too. |
+| Prop        | Meaning                                                                                                                                                                                                                                                                                                                           |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | A name for the part. No two on the screen may share one.                                                                                                                                                                                                                                                                          |
+| `requires`  | Ids of parts it is no use without. When one of them goes down, it has to go down too.                                                                                                                                                                                                                                             |
+| `available` | Whether the part can be used. Default `true`. With `false` it counts as down, though it stays on the page: for [a button you disable](/docs/blast-radius#a-button-that-is-disabled-on-purpose) after a crash. With nothing broken it has to be `true`, or the report names the part as a problem. Needs react-chaos 2.2 or newer. |
 
 ### `ChaosError`
 
@@ -101,9 +102,24 @@ The report is plain data:
 
 <Sample file="api/report.ts" region="report" />
 
+### `runRecovery(app, options)`
+
+Does what `runBlastRadius` does, and checks after each crash that the page can come back. Call one or the other. [The guide](/docs/blast-radius#check-the-way-back) has an example. Needs react-chaos 2.2 or newer.
+
+It takes the same options, and two more:
+
+| Option    | Meaning                                                                                                                                                               |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recover` | Required. Does what a person would do after a crash, such as pressing "Try again". It is called with the crash's `id`, and may be async. What it returns is not used. |
+| `except`  | Crashes whose way back is not checked, by `id`. `recover` is not called for them.                                                                                     |
+
+`settle` then also runs after each `recover`.
+
+The report is the same, with two additions. A violation may also be `stuck`. And each row has `recovery`, such as `{ card: 'up', pay: 'down' }`: the parts that are up again. It is `null` in a row whose way back was not checked: the crash is in `except`, was `unreached`, or `escaped`.
+
 ### `formatBlastRadius(report)`
 
-The report as text, for a test's message or a log.
+The report of either as text, for a test's message or a log.
 
 ## `react-chaos/gallery`
 

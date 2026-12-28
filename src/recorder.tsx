@@ -27,7 +27,9 @@ export interface LiveRegion {
   id: string;
   scope: Scope;
   requires: readonly string[];
-  /** One per mounted region, kept while its scope or `requires` change. */
+  /** False while the app says that the region is out of use. */
+  available: boolean;
+  /** One per mounted region, kept while its scope, `requires` or `available` change. */
   token: object;
 }
 
@@ -42,10 +44,12 @@ const ScopeContext = createContext<Scope>([]);
  * once all of them stop.
  */
 export class Recorder implements Sweep {
-  /** The one id made to fail, once injected. */
+  /** The one id made to fail, once injected. It stays set after `lift()`. */
   fault: string | undefined;
+  /** True once the fault is over: from then on its sites render as usual. */
+  lifted = false;
   readonly sites = new Set<LiveSite>();
-  /** Mounted regions by token, each with its latest registration. */
+  /** Mounted regions by token, available or not, each with its latest registration. */
   readonly regions = new Map<object, LiveRegion>();
   /** Scopes of fault instances that threw on screen and were then removed by a commit. */
   readonly confirmed: Scope[] = [];
@@ -78,6 +82,15 @@ export class Recorder implements Sweep {
     this.version++;
     for (const listener of [...this.listeners]) listener();
     return true;
+  }
+
+  /**
+   * Ends the fault. That changes nothing on the screen, so there is nobody to
+   * tell: a site that was failing threw, and none of those is mounted. The next
+   * render of the site finds out.
+   */
+  lift(): void {
+    this.lifted = true;
   }
 
   useSite(id: string, enabled: boolean | undefined): boolean {
@@ -113,14 +126,15 @@ export class Recorder implements Sweep {
     id: string,
     scope: Scope,
     requires: readonly string[],
+    available: boolean,
     token: object,
   ): () => void {
-    const region = { id, scope, requires, token };
+    const region = { id, scope, requires, available, token };
     this.regions.set(token, region);
     this.saw('region', id);
     return () => {
-      // A new scope or `requires` re-registers the same token right after;
-      // only unmounting leaves it out.
+      // A new scope, `requires` or `available` re-registers the same token
+      // right after; only unmounting leaves it out.
       if (this.regions.get(token) === region) this.regions.delete(token);
       this.version++;
     };
@@ -165,7 +179,7 @@ function useSite(
   const [instance] = useState(() => ({}));
   const failing = useSyncExternalStore(
     recorder.subscribe,
-    () => on && recorder.fault === id,
+    () => on && recorder.fault === id && !recorder.lifted,
     () => false,
   );
   useEffect(
@@ -196,27 +210,31 @@ function Site({
 function Region({
   id,
   requires,
+  available,
   children,
 }: {
   id: string;
   requires?: readonly string[] | undefined;
+  available?: boolean | undefined;
   children?: ReactNode;
 }): ReactElement {
   const recorder = useRecorder();
   const scope = useContext(ScopeContext);
   const [token] = useState(() => ({}));
   const requiresKey = (requires ?? []).join('\u0000');
-  // Registers what is committed now: a new scope or `requires` replaces the
-  // old registration, and unmounting removes it.
+  const usable = available ?? true;
+  // Registers what is committed now: a new scope, `requires` or `available`
+  // replaces the old registration, and unmounting removes it.
   useEffect(
     () =>
       recorder.region(
         id,
         scope,
         requiresKey ? requiresKey.split('\u0000') : [],
+        usable,
         token,
       ),
-    [recorder, id, scope, requiresKey, token],
+    [recorder, id, scope, requiresKey, usable, token],
   );
   return <Inside scope={scope} kind="region" id={id} children={children} />;
 }

@@ -83,6 +83,13 @@ h1#_top,
 .sl-markdown-content .mark {
   margin: 0;
 }
+/* Without a size of its own, a mark in a sentence is as wide as the page. */
+.sl-markdown-content p .mark svg {
+  display: inline-block;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: middle;
+}
 
 /* A caution is not a failure: ink on green, and no alarm. */
 .sl-markdown-content .starlight-aside {

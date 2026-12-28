@@ -1,7 +1,7 @@
 ---
 import { getCollection, render } from 'astro:content';
 import { announced } from '../../data/releases';
-import { hasVideo } from '../../data/video';
+import { isInVideo } from '../../data/video';
 import Page from '../../layouts/Page.astro';
 import '../../styles/article.css';
 
@@ -13,6 +13,13 @@ const releases = await Promise.all(
     Notes: (await render(entry)).Content,
   })),
 );
+
+const promise = (version: string) => {
+  const name = version.replace(/\.0$/, '');
+  return isInVideo(version)
+    ? `See ${name} in a video, with every part explained`
+    : `Read about ${name}, with every part explained`;
+};
 ---
 
 <Page
@@ -37,7 +44,7 @@ const releases = await Promise.all(
           <div class="prose">
             {page && (
               <p>
-                <a href={page}>{hasVideo ? 'See 2.1 in a video, with every part explained' : 'Read about 2.1, with every part explained'}</a>
+                <a href={page}>{promise(version)}</a>
               </p>
             )}
             <Notes />

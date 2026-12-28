@@ -28,6 +28,7 @@ export interface Sweep {
   Region: ComponentType<{
     id: string;
     requires?: readonly string[] | undefined;
+    available?: boolean | undefined;
     children?: ReactNode;
   }>;
 }

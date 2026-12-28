@@ -7,6 +7,7 @@ import {
   StrictMode,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useState,
   type ReactElement,
   type ReactNode,
@@ -38,7 +39,7 @@ afterEach(() => {
 });
 
 /** Mounts into a fresh react-dom root, as the Chaos Lab does in a browser. */
-const mount: BlastRadiusOptions['mount'] = (element) => {
+const mountNow = (element: ReactElement) => {
   const container = document.body.appendChild(document.createElement('div'));
   const root = createRoot(container);
   root.render(element);
@@ -48,8 +49,33 @@ const mount: BlastRadiusOptions['mount'] = (element) => {
   };
 };
 
+/**
+ * The same, but waits until React has put the page up, which can take longer
+ * on a slow machine than the short `quietMs` of these tests.
+ */
+const mount = (element: ReactElement) =>
+  new Promise<() => void>((resolve) => {
+    function Up() {
+      useEffect(() => resolve(unmount), []);
+      return null;
+    }
+    const unmount = mountNow(
+      <>
+        {element}
+        <Up />
+      </>,
+    );
+  });
+
 const sweep = (app: ReactElement, options: Partial<BlastRadiusOptions> = {}) =>
   runBlastRadius(app, { mount, quietMs: 20, ...options });
+
+/**
+ * For a `settle` of the test's own. It waits for what is due to happen, not for
+ * a time, which a slow machine can overrun.
+ */
+const until = (done: () => boolean) =>
+  vi.waitUntil(done, { timeout: 4000, interval: 1 });
 
 function Boundary({ children }: { children: ReactNode }) {
   return <ErrorBoundary fallback={<p>fallback</p>}>{children}</ErrorBoundary>;
@@ -180,6 +206,191 @@ describe('runBlastRadius', () => {
         message: '"pay" stayed up while "card", which it requires, was down.',
       },
     ]);
+  });
+
+  test('a region that says it is unavailable counts as down', async () => {
+    function DisabledCheckout() {
+      const [cardWorks, setCardWorks] = useState(true);
+      return (
+        <>
+          <ErrorBoundary
+            fallback={<p>The card field did not load.</p>}
+            onError={() => setCardWorks(false)}
+          >
+            <SteadyState id="card">
+              <Chaos id="card-input">
+                <input aria-label="Card number" />
+              </Chaos>
+            </SteadyState>
+          </ErrorBoundary>
+          <SteadyState id="pay" requires={['card']} available={cardWorks}>
+            <button disabled={!cardWorks}>Pay</button>
+          </SteadyState>
+        </>
+      );
+    }
+    const report = await sweep(<DisabledCheckout />);
+    expect(report.ok).toBe(true);
+    expect(rowOf(report, 'card-input')).toEqual({
+      fault: 'card-input',
+      outcome: 'contained',
+      regions: { card: 'down', pay: 'down' },
+      violations: [],
+      replay: '?chaos-fault=card-input',
+    });
+  });
+
+  test('a region that is unavailable in the steady state is a problem', async () => {
+    const report = await sweep(
+      <Boundary>
+        <SteadyState id="card">
+          <Chaos id="card-input">card</Chaos>
+        </SteadyState>
+        <SteadyState id="pay" requires={['card']} available={false}>
+          Pay
+        </SteadyState>
+      </Boundary>,
+    );
+    expect(report.problems).toContain(
+      '"pay" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    );
+    expect(rowOf(report, 'card-input').regions).toEqual({
+      card: 'down',
+      pay: 'down',
+    });
+    expect(report.ok).toBe(false);
+  });
+
+  /**
+   * Sweeps a card field that crashes and a Pay button outside its boundary,
+   * which stays mounted. `available` says whether Pay can be used in the first
+   * mount, and then in the one where the card field crashes.
+   */
+  const sweepPay = (...available: [first: boolean, crash: boolean]) => {
+    let mounts = 0;
+    let payWorks = true;
+    const Pay = () => (
+      <SteadyState id="pay" requires={['card']} available={payWorks}>
+        <button disabled={!payWorks}>Pay</button>
+      </SteadyState>
+    );
+    return sweep(
+      <>
+        <Boundary>
+          <SteadyState id="card">
+            <Chaos id="card-input">card</Chaos>
+          </SteadyState>
+        </Boundary>
+        <Pay />
+      </>,
+      {
+        mount: (element) => {
+          payWorks = available[mounts++];
+          return mount(element);
+        },
+      },
+    );
+  };
+
+  test('a region that is unavailable from the start is down, not half-alive', async () => {
+    const report = await sweepPay(false, false);
+    expect(rowOf(report, 'card-input')).toMatchObject({
+      outcome: 'contained',
+      regions: { card: 'down', pay: 'down' },
+      violations: [],
+    });
+    expect(report.problems).toEqual([
+      '"pay" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region that was unavailable only in the first mount is up and judged', async () => {
+    const report = await sweepPay(false, true);
+    const row = rowOf(report, 'card-input');
+    expect(row.regions).toEqual({ card: 'down', pay: 'up' });
+    expect(row.violations.map((v) => [v.region, v.kind])).toEqual([
+      ['pay', 'half-alive'],
+    ]);
+    expect(report.problems).toEqual([
+      '"pay" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region that is unavailable only before a later crash is a problem and not judged', async () => {
+    const report = await sweepPay(true, false);
+    expect(rowOf(report, 'card-input')).toMatchObject({
+      outcome: 'contained',
+      regions: { card: 'down', pay: 'down' },
+      violations: [],
+    });
+    expect(report.problems).toEqual([
+      'Before "card-input" was injected, "pay" was not up as in the baseline, so it was not judged.',
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region that first appears before a later crash, and is unavailable, is a problem', async () => {
+    let mounts = 0;
+    const Promo = () =>
+      mounts === 1 ? null : (
+        <SteadyState id="promo" available={false}>
+          promo
+        </SteadyState>
+      );
+    const report = await sweep(
+      <>
+        <Boundary>
+          <SteadyState id="card">
+            <Chaos id="card-input">card</Chaos>
+          </SteadyState>
+        </Boundary>
+        <Promo />
+      </>,
+      {
+        mount: (element) => {
+          mounts++;
+          return mount(element);
+        },
+      },
+    );
+    expect(rowOf(report, 'card-input')).toMatchObject({
+      outcome: 'contained',
+      regions: { card: 'down' },
+      violations: [],
+    });
+    expect(report.problems).toEqual([
+      'Before "card-input" was injected, "promo" was not available; a region has to be available before a crash to be judged.',
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region made unavailable by an unrelated fault is spread', async () => {
+    function DisabledByHeader() {
+      const [payWorks, setPayWorks] = useState(true);
+      return (
+        <>
+          <ErrorBoundary fallback={null} onError={() => setPayWorks(false)}>
+            <SteadyState id="header">
+              <Chaos id="header">header</Chaos>
+            </SteadyState>
+          </ErrorBoundary>
+          <SteadyState id="card">card</SteadyState>
+          <SteadyState id="pay" requires={['card']} available={payWorks}>
+            <button disabled={!payWorks}>Pay</button>
+          </SteadyState>
+        </>
+      );
+    }
+    const report = await sweep(<DisabledByHeader />);
+    const row = rowOf(report, 'header');
+    expect(row.outcome).toBe('violated');
+    expect(row.regions).toEqual({ header: 'down', card: 'up', pay: 'down' });
+    expect(row.violations.map((v) => [v.region, v.kind])).toEqual([
+      ['pay', 'spread'],
+    ]);
+    expect(report.ok).toBe(false);
   });
 
   test('a fault no boundary catches escapes and takes every region down', async () => {
@@ -379,6 +590,7 @@ describe('runBlastRadius', () => {
       <Slow>
         <Shop />
       </Slow>,
+      { mount: mountNow },
     );
     expect(report.problems).toEqual([]);
     expect(report.regions).toHaveLength(5);
@@ -650,6 +862,17 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
     throw forever;
   }
 
+  /** `Shown` counts how often it was put on the screen, once React has run the effects of that. */
+  function counted() {
+    let shown = 0;
+    const Shown = () => {
+      useEffect(() => void shown++, []);
+      return null;
+    };
+    return { Shown, shown: () => shown };
+  }
+  const blank = () => document.body.textContent === '';
+
   test('a fault thrown only in a transition React abandons is unreached, not contained', async () => {
     // The error fallback suspends, so the transition never commits and the
     // old page stays on screen: nothing shows the fault reached the screen.
@@ -733,7 +956,7 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
   test('a site that moved after the first render is judged where it is now', async () => {
     function Relocated() {
       const [ready, setReady] = useState(false);
-      useEffect(() => setReady(true), []);
+      useLayoutEffect(() => setReady(true), []);
       return (
         <>
           <Catch>
@@ -790,7 +1013,7 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
   test('requires and scope follow what is committed now, not the first mount', async () => {
     function Changing({ keyed }: { keyed: boolean }) {
       const [ready, setReady] = useState(false);
-      useEffect(() => setReady(true), []);
+      useLayoutEffect(() => setReady(true), []);
       return (
         <>
           <Catch>
@@ -1023,28 +1246,40 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
   });
 
   test('a requested fault with nothing on screen is not injected, and a later crash is not blamed on it', async () => {
-    let update: (state: string) => void = () => {};
-    function AsyncPage() {
-      const [state, setState] = useState('ok');
-      update = setState;
-      if (state === 'crash') throw new Error('session expired');
-      return (
-        <>
-          <SteadyState id="page">page</SteadyState>
-          <Catch>
-            <Chaos id="x">x</Chaos>
-          </Catch>
-          {state === 'late' && <Chaos id="missing">later</Chaos>}
-        </>
-      );
-    }
     for (const why of ['crash', 'late']) {
+      const { Shown, shown } = counted();
+      let update: (state: string) => void = () => {};
+      function AsyncPage() {
+        const [state, setState] = useState('ok');
+        update = setState;
+        if (state === 'crash') throw new Error('session expired');
+        return (
+          <>
+            <Shown />
+            <SteadyState id="page">page</SteadyState>
+            <Catch fallback={<Shown />}>
+              <Chaos id="x">x</Chaos>
+            </Catch>
+            {state === 'late' && (
+              <>
+                <Shown />
+                <Chaos id="missing">later</Chaos>
+              </>
+            )}
+          </>
+        );
+      }
       let settles = 0;
       const report = await sweep(<AsyncPage />, {
         faults: ['missing'],
+        // Discovery, before and after "x", and before "missing". There would
+        // be a fifth only if "missing" had been injected.
         settle: async () => {
-          if (++settles === 5) update(why);
-          await new Promise((resolve) => setTimeout(resolve, 40));
+          const due = ++settles;
+          if (due === 5) update(why);
+          await until(() =>
+            due === 5 && why === 'crash' ? blank() : shown() === due,
+          );
         },
       });
       expect(rowOf(report, 'missing')).toMatchObject({
@@ -1052,10 +1287,12 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
         violations: [],
       });
       expect(report.summary.escaped).toBe(0);
+      expect(settles).toBe(4);
     }
   });
 
   test('an unrelated error that escapes after the fault is a problem, not an escape', async () => {
+    const { Shown, shown } = counted();
     let update: (state: string) => void = () => {};
     function AsyncPage() {
       const [state, setState] = useState('ok');
@@ -1063,6 +1300,7 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
       if (state === 'crash') throw new Error('session expired');
       return (
         <>
+          <Shown />
           <SteadyState id="page">page</SteadyState>
           <Catch>
             <SteadyState id="widget">
@@ -1076,8 +1314,9 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
     const report = await sweep(<AsyncPage />, {
       // Discovery, then before and after "x": crash while "x" is failing.
       settle: async () => {
-        if (++settles === 3) update('crash');
-        await new Promise((resolve) => setTimeout(resolve, 40));
+        const due = ++settles;
+        if (due === 3) update('crash');
+        await until(due === 3 ? blank : () => shown() === due);
       },
     });
     expect(rowOf(report, 'x').outcome).not.toBe('escaped');
@@ -1108,5 +1347,484 @@ describe('runBlastRadius: committed evidence and containment rules', () => {
       ['pay', 'half-alive'],
     ]);
     expect(JSON.parse(JSON.stringify(report))).toEqual(report);
+  });
+});
+
+/**
+ * `available={false}` says that a mounted part is out of use (issue 78). After a
+ * crash that means what leaving out the wrapper means, but the children stay
+ * mounted. Before one it is a problem, because then nothing can be judged.
+ */
+describe('<SteadyState available>', () => {
+  /** A card field in a boundary of its own, and a Pay button that is disabled when it crashes. */
+  function Checkout({
+    pay = (works, button) => (
+      <SteadyState id="pay" requires={['card']} available={works}>
+        {button}
+      </SteadyState>
+    ),
+    label = 'Pay',
+    rest,
+  }: {
+    pay?: (works: boolean, button: ReactElement) => ReactNode;
+    label?: ReactNode;
+    rest?: (works: boolean) => ReactNode;
+  }) {
+    const [works, setWorks] = useState(true);
+    return (
+      <>
+        <ErrorBoundary fallback={null} onError={() => setWorks(false)}>
+          <SteadyState id="card">
+            <Chaos id="card-input">card</Chaos>
+          </SteadyState>
+        </ErrorBoundary>
+        {pay(works, <button disabled={!works}>{label}</button>)}
+        {rest?.(works)}
+      </>
+    );
+  }
+  /** The regions and violations of the row in which the card crashes. */
+  async function crash(
+    app: ReactElement,
+    options?: Partial<BlastRadiusOptions>,
+  ) {
+    const report = await sweep(app, options);
+    const { outcome, regions, violations } = rowOf(report, 'card-input');
+    expect(report.problems).toEqual([]);
+    return {
+      outcome,
+      regions,
+      found: violations.map((v) => [v.region, v.kind]),
+    };
+  }
+
+  test('a button disabled because the card crashed is down, as it should be', async () => {
+    expect(await crash(<Checkout />)).toEqual({
+      outcome: 'contained',
+      regions: { card: 'down', pay: 'down' },
+      found: [],
+    });
+  });
+
+  test('a disabled button that does not say so is still up, and half-alive', async () => {
+    for (const available of [undefined, true]) {
+      const report = await crash(
+        <Checkout
+          pay={(_, button) => (
+            <SteadyState id="pay" requires={['card']} available={available}>
+              {button}
+            </SteadyState>
+          )}
+        />,
+      );
+      expect(report.regions).toEqual({ card: 'down', pay: 'up' });
+      expect(report.found).toEqual([['pay', 'half-alive']]);
+    }
+  });
+
+  test('the children stay mounted, and keep their state', async () => {
+    const mounted = vi.fn();
+    const unmounted = vi.fn();
+    function Label() {
+      const [label] = useState(() => `Pay ${mounted.mock.calls.length}`);
+      useEffect(() => {
+        mounted();
+        return unmounted;
+      }, []);
+      return <>{label}</>;
+    }
+    const left: unknown[] = [];
+    await sweep(<Checkout label={<Label />} />, {
+      mount: async (element) => {
+        const unmount = await mount(element);
+        return () => {
+          left.push([
+            document.querySelector('button')?.outerHTML,
+            mounted.mock.calls.length,
+            unmounted.mock.calls.length,
+          ]);
+          unmount();
+        };
+      },
+    });
+    expect(left).toEqual([
+      ['<button>Pay 0</button>', 1, 0],
+      // One more mount, for the row. The crash itself added none.
+      ['<button disabled="">Pay 1</button>', 2, 1],
+    ]);
+  });
+
+  test('disabling a part that has nothing to do with the crash is spread', async () => {
+    const report = await crash(
+      <Checkout
+        rest={(works) => (
+          <SteadyState id="search" available={works}>
+            search
+          </SteadyState>
+        )}
+      />,
+    );
+    expect(report.regions).toEqual({
+      card: 'down',
+      pay: 'down',
+      search: 'down',
+    });
+    expect(report.found).toEqual([['search', 'spread']]);
+  });
+
+  test('a part that needs one out of use has to be down too', async () => {
+    const receipt = (says: boolean) => (
+      <Checkout
+        rest={(works) => (
+          <SteadyState
+            id="receipt"
+            requires={['pay']}
+            available={!says || works}
+          >
+            receipt
+          </SteadyState>
+        )}
+      />
+    );
+    expect((await crash(receipt(false))).found).toEqual([
+      ['receipt', 'half-alive'],
+    ]);
+    expect((await crash(receipt(true))).found).toEqual([]);
+  });
+
+  test('it speaks for its own region, and not for one inside it', async () => {
+    const form = (inner: (works: boolean) => boolean) => (
+      <Checkout
+        pay={(works, button) => (
+          <SteadyState id="form" requires={['card']} available={works}>
+            <SteadyState id="pay" requires={['card']} available={inner(works)}>
+              {button}
+            </SteadyState>
+          </SteadyState>
+        )}
+      />
+    );
+    expect(await crash(form(() => true))).toMatchObject({
+      regions: { card: 'down', form: 'down', pay: 'up' },
+      found: [['pay', 'half-alive']],
+    });
+    expect((await crash(form((works) => works))).found).toEqual([]);
+  });
+
+  test('a region that crashes inside one that then goes out of use is judged by where it was', async () => {
+    function Form() {
+      const [works, setWorks] = useState(true);
+      return (
+        <SteadyState id="form" available={works}>
+          <ErrorBoundary fallback={null} onError={() => setWorks(false)}>
+            <Chaos id="card-input">card</Chaos>
+          </ErrorBoundary>
+          <SteadyState id="help">help</SteadyState>
+        </SteadyState>
+      );
+    }
+    expect(await crash(<Form />)).toEqual({
+      outcome: 'contained',
+      regions: { form: 'down', help: 'up' },
+      found: [],
+    });
+  });
+
+  test('a part that is usable again when the page has settled is up', async () => {
+    /** Goes out of use with the card, and comes back as soon as React has shown that. */
+    function Back({ works }: { works: boolean }) {
+      const [back, setBack] = useState(false);
+      useLayoutEffect(() => setBack(!works), [works]);
+      return (
+        <>
+          <SteadyState id="search" available={works || back}>
+            search
+          </SteadyState>
+          <SteadyState id="pay" requires={['card']} available={works || back}>
+            pay
+          </SteadyState>
+        </>
+      );
+    }
+    const report = await crash(
+      <Checkout pay={(works) => <Back works={works} />} />,
+    );
+    expect(report.regions).toEqual({ card: 'down', search: 'up', pay: 'up' });
+    expect(report.found).toEqual([['pay', 'half-alive']]);
+  });
+
+  test('a part that goes in and out of use is still changing, not settled', async () => {
+    function Flicker() {
+      const [on, setOn] = useState(true);
+      useEffect(() => {
+        const timer = setInterval(() => setOn((value) => !value), 5);
+        return () => clearInterval(timer);
+      }, []);
+      return <SteadyState id="flicker" available={on} />;
+    }
+    const report = await sweep(<Checkout rest={() => <Flicker />} />, {
+      quietMs: 40,
+      timeoutMs: 120,
+    });
+    expect(report.problems).toContain(
+      'The app was still changing after 120 ms with no faults; raise timeoutMs.',
+    );
+  });
+
+  test('a part out of use from the start is a problem, keeps its place, and is not judged', async () => {
+    const report = await sweep(
+      <>
+        <SteadyState id="nav">nav</SteadyState>
+        <SteadyState id="closed" available={false}>
+          <SteadyState id="help">help</SteadyState>
+        </SteadyState>
+        <Boundary>
+          <SteadyState id="menu">
+            <Chaos id="menu">menu</Chaos>
+          </SteadyState>
+          {/* The menu for a small screen, there but not in use. */}
+          <SteadyState id="menu" available={false}>
+            <SteadyState id="list">list</SteadyState>
+          </SteadyState>
+        </Boundary>
+      </>,
+    );
+    expect(report.regions.map((r) => r.id)).toEqual([
+      'nav',
+      'closed',
+      'help',
+      'menu',
+      'list',
+    ]);
+    // An id may be on the screen once, whether the parts are in use or not.
+    expect(report.problems).toEqual([
+      'The region id "menu" is on screen 2 times; give each region its own id.',
+      '"closed" was not available with nothing broken; a region has to be available before a crash to be judged.',
+      '"menu" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    ]);
+    expect(report.ok).toBe(false);
+    // "closed" is down, and nobody is blamed for it. "help" inside it is judged.
+    // "list" sits inside a "menu", and one of that name went down as allowed.
+    expect(rowOf(report, 'menu')).toMatchObject({
+      outcome: 'contained',
+      regions: { nav: 'up', closed: 'down', help: 'up', menu: 'down' },
+      violations: [],
+    });
+  });
+
+  test('the printed report does not say that a part out of use from the start was allowed to fall', async () => {
+    const report = await sweep(
+      <Checkout
+        rest={() => (
+          <SteadyState id="closed" available={false}>
+            closed
+          </SteadyState>
+        )}
+      />,
+    );
+    expect(formatBlastRadius(report)).toBe(
+      [
+        'Blast radius: 1 of 1 faults contained, 0 violated, 0 escaped, 0 unreached. NOT OK',
+        '! "closed" was not available with nothing broken; a region has to be available before a crash to be judged.',
+        '',
+        'fault \\ region  card  pay  closed',
+        'card-input      ○     ○    ○       ✓ contained',
+        '',
+        '● up   ○ down, allowed or not judged   ✗ hypothesis broken   · not reached',
+      ].join('\n'),
+    );
+
+    // One that was up the first time, and down only before the crash.
+    let mounts = 0;
+    const Late = () => <SteadyState id="late" available={mounts === 1} />;
+    const late = await sweep(<Checkout rest={() => <Late />} />, {
+      mount: (element) => {
+        mounts++;
+        return mount(element);
+      },
+    });
+    expect(formatBlastRadius(late)).toContain('○ down, allowed or not judged');
+  });
+
+  test('a report in which every part was judged prints the legend of 2.1, whatever its problems', async () => {
+    const legend =
+      '● up   ○ down, allowed   ✗ hypothesis broken   · not reached';
+    expect(formatBlastRadius(await sweep(<Checkout />))).toContain(legend);
+    const problem = await sweep(
+      <Checkout rest={() => <SteadyState id="help" requires={['nobody']} />} />,
+    );
+    expect(problem.problems).toHaveLength(1);
+    expect(formatBlastRadius(problem)).toContain(legend);
+    // Nor when the part that was not judged is in a row that proves nothing.
+    const unreached = await sweep(
+      <>
+        <Chaos id="card-input" enabled={false} />
+        <SteadyState id="closed" available={false} />
+      </>,
+      { faults: ['card-input'] },
+    );
+    expect(unreached.summary.unreached).toBe(1);
+    expect(formatBlastRadius(unreached)).toContain(legend);
+  });
+
+  test('a part that is in use only once the page has loaded keeps its place in the report', async () => {
+    function Late() {
+      const [loaded, setLoaded] = useState(false);
+      useLayoutEffect(() => setLoaded(true), []);
+      return (
+        <>
+          <SteadyState id="checkout" available={loaded}>
+            checkout
+          </SteadyState>
+          <Boundary>
+            <SteadyState id="summary">
+              <Chaos id="summary">summary</Chaos>
+            </SteadyState>
+          </Boundary>
+        </>
+      );
+    }
+    const report = await sweep(<Late />);
+    expect(report.regions.map((r) => r.id)).toEqual(['checkout', 'summary']);
+    expect(report.ok).toBe(true);
+  });
+
+  test('no part in use, or one that needs a part out of use, is a problem', async () => {
+    const closed = await sweep(
+      <Boundary>
+        <Chaos id="a">
+          <SteadyState id="closed" available={false} />
+        </Chaos>
+      </Boundary>,
+    );
+    expect(closed.problems).toEqual([
+      '"closed" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    ]);
+    const needs = await sweep(
+      <Boundary>
+        <Chaos id="a">
+          <SteadyState id="closed" available={false} />
+          <SteadyState id="pay" requires={['closed']} />
+        </Chaos>
+      </Boundary>,
+    );
+    // It did render, so what "pay" requires is no unknown region.
+    expect(needs.problems).toEqual([
+      '"closed" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    ]);
+  });
+
+  test('a part that was in use the first time, but not before a crash, is not judged', async () => {
+    let mounts = 0;
+    const Pay = () => {
+      const [available] = useState(() => mounts === 1);
+      return <SteadyState id="pay" requires={['card']} available={available} />;
+    };
+    const report = await sweep(<Checkout pay={() => <Pay />} />, {
+      mount: (element) => {
+        mounts++;
+        return mount(element);
+      },
+    });
+    expect(report.problems).toEqual([
+      'Before "card-input" was injected, "pay" was not up as in the baseline, so it was not judged.',
+    ]);
+    expect(rowOf(report, 'card-input')).toMatchObject({
+      regions: { card: 'down', pay: 'down' },
+      violations: [],
+    });
+  });
+
+  test('a second part of the same id, there only before a crash and out of use, is a problem', async () => {
+    let mounts = 0;
+    const Spare = () =>
+      mounts === 1 ? null : (
+        <SteadyState id="help" available={false}>
+          spare help
+        </SteadyState>
+      );
+    const report = await sweep(
+      <Checkout
+        rest={() => (
+          <>
+            <SteadyState id="help">help</SteadyState>
+            <Spare />
+          </>
+        )}
+      />,
+      {
+        mount: (element) => {
+          mounts++;
+          return mount(element);
+        },
+      },
+    );
+    expect(report.problems).toEqual([
+      'The region id "help" is on screen 2 times; give each region its own id.',
+    ]);
+    expect(rowOf(report, 'card-input').regions.help).toBe('up');
+  });
+
+  test('only what React has put on the screen counts', async () => {
+    const plain = await crash(<Checkout />);
+    const strict = await crash(
+      <StrictMode>
+        <Checkout />
+      </StrictMode>,
+    );
+    expect(strict).toEqual(plain);
+
+    // The page starts to disable the button in a transition that never ends,
+    // so on the screen the button is as it was.
+    const forever = new Promise<never>(() => {});
+    const Never = (): ReactElement => {
+      throw forever;
+    };
+    const tried = vi.fn();
+    function Pay({ works }: { works: boolean }) {
+      const [closing, setClosing] = useState(false);
+      useEffect(() => {
+        if (!works) startTransition(() => setClosing(true));
+      }, [works]);
+      if (closing) tried();
+      return (
+        <Suspense fallback="loading">
+          <SteadyState id="pay" requires={['card']} available={!closing}>
+            pay
+          </SteadyState>
+          {closing && <Never />}
+        </Suspense>
+      );
+    }
+    let settles = 0;
+    const abandoned = await crash(
+      <Checkout pay={(works) => <Pay works={works} />} />,
+      {
+        // Discovery, before the crash, and then until React has tried.
+        settle: async () => {
+          if (++settles === 3) await until(() => tried.mock.calls.length > 0);
+        },
+      },
+    );
+    expect(tried).toHaveBeenCalled();
+    expect(abandoned.regions).toEqual({ card: 'down', pay: 'up' });
+    expect(abandoned.found).toEqual([['pay', 'half-alive']]);
+  });
+
+  test('outside a sweep it does nothing: the children stay as they are', () => {
+    const page = (available: boolean | undefined) => (
+      <SteadyState id="x" available={available}>
+        <input />
+      </SteadyState>
+    );
+    const { container, rerender } = render(page(undefined));
+    const input = container.querySelector('input')!;
+    input.value = 'typed';
+    for (const available of [false, true, false]) {
+      rerender(page(available));
+      expect(container.innerHTML).toBe('<input>');
+      expect(container.firstChild).toBe(input);
+      expect(input.value).toBe('typed');
+    }
   });
 });

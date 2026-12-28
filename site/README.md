@@ -38,4 +38,4 @@ The samples of the guides are type-checked and run. Most of them fail on purpose
 
 ## The video of a release
 
-It is a file of the GitHub release, not of the repository. Put its address, size and SHA-256 in `src/data/video.json`, and its poster, captions and transcript in `public/video/` and `src/data/`. Upload the file to the GitHub release first, then build: a page is made once, so a video that arrives later needs another build (in Vercel, Redeploy). Without the file, the site is built all the same, and the page shows the transcript.
+It is a file of the GitHub release, not of the repository. Put its release, address, size and SHA-256 in `src/data/video.json`, and its poster, captions and transcript in `public/video/` and `src/data/`. Upload the file to the GitHub release first, then build: a page is made once, so a video that arrives later needs another build (in Vercel, Redeploy). Without the file, the site is built all the same, and the page shows the transcript.

@@ -35,6 +35,7 @@ test('nothing is missing', () => {
     '/examples/storefront',
     '/releases',
     '/releases/2.1',
+    '/releases/2.2',
   ]);
 });
 
@@ -140,6 +141,37 @@ test('titles and descriptions are each page’s own', async () => {
   expect(new Set(heads.map(([, about]) => about)).size).toBe(own.length);
 });
 
+test('every heading of the releases has an address of its own, and an old one keeps it', async () => {
+  const html = await (await fetch(`${site}/releases`)).text();
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id!);
+  expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  expect(html.indexOf('id="upgrading"')).toBeGreaterThan(
+    html.indexOf('id="v2.1.0"'),
+  );
+});
+
+test('a release promises a video only if its page has one', async () => {
+  const { page, close } = await open('/releases');
+  const promises = await page
+    .locator('.release a[href^="/releases/"]')
+    .filter({ hasText: 'every part explained' })
+    .evaluateAll((all) =>
+      all.map((a) => [a.getAttribute('href')!, a.textContent!] as const),
+    );
+  expect(promises.map(([path]) => path)).toEqual([
+    '/releases/2.2',
+    '/releases/2.1',
+  ]);
+  for (const [path, words] of promises) {
+    expect(words).toContain(path.replace('/releases/', ''));
+    await page.goto(site + path);
+    expect(await page.locator('video').count(), path).toBe(
+      /video/.test(words) ? 1 : 0,
+    );
+  }
+  await close();
+});
+
 test('an address that is not here', async () => {
   const { page, status, close } = await open('/no/such/page');
   expect(status).toBe(404);
@@ -152,6 +184,9 @@ test('an address that is not here', async () => {
 test('the feed and the map', async () => {
   const feed = await (await fetch(`${site}/releases/rss.xml`)).text();
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.1</link>');
+  expect(feed).toContain('<link>https://reactchaos.dev/releases/2.2</link>');
+  expect(feed).toContain('runRecovery');
+  expect(feed).not.toMatch(/(&lt;|<)(script|link rel)/);
   const map = await (await fetch(`${site}/sitemap-0.xml`)).text();
   const listed = [...map.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, url]) =>
     url!.replace('https://reactchaos.dev', '').replace(/^$/, '/'),

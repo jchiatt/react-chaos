@@ -9,7 +9,6 @@ import { runBlastRadius } from 'react-chaos/experiment';
 // #region checkout
 function Checkout() {
   const [cardWorks, setCardWorks] = useState(true);
-  const pay = <button disabled={!cardWorks}>Pay</button>;
   return (
     <>
       <ErrorBoundary
@@ -22,19 +21,15 @@ function Checkout() {
           </Chaos>
         </SteadyState>
       </ErrorBoundary>
-      {cardWorks ? (
-        <SteadyState id="pay" requires={['card']}>
-          {pay}
-        </SteadyState>
-      ) : (
-        pay
-      )}
+      <SteadyState id="pay" requires={['card']} available={cardWorks}>
+        <button disabled={!cardWorks}>Pay</button>
+      </SteadyState>
     </>
   );
 }
 // #endregion checkout
 
-/** The same, with the region there all the time. */
+/** The same, without telling the sweep that Pay is unavailable. */
 function AlwaysMarked() {
   const [cardWorks, setCardWorks] = useState(true);
   return (
@@ -63,12 +58,11 @@ const outcomes = async (page: React.ReactElement) => {
   ]);
 };
 
-test('the disabled button counts as down', async () => {
+test('an unavailable button counts as down', async () => {
   expect(await outcomes(<Checkout />)).toEqual([['contained']]);
 });
 
-// When this fails, the guide's workaround has had its day: see issue 78.
-test('without the workaround it is half-alive', async () => {
+test('without available it is half-alive', async () => {
   expect(await outcomes(<AlwaysMarked />)).toEqual([
     ['violated', 'pay half-alive'],
   ]);

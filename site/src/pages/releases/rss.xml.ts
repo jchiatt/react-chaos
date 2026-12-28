@@ -20,7 +20,11 @@ export async function GET(context: APIContext) {
           .split(/\n\s*\n/)[0]!
           .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
           .replaceAll('`', ''),
-        content: rendered?.html ?? '',
+        // The highlighter brings its own style and script, which no feed takes.
+        content: (rendered?.html ?? '').replace(
+          /<link rel="stylesheet"[^>]*>|<script\b[^>]*><\/script>/g,
+          '',
+        ),
       })),
   });
 }

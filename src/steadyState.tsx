@@ -15,23 +15,32 @@ export interface SteadyStateProps {
    * is a half-working form, and the blast radius reports it.
    */
   requires?: readonly string[] | undefined;
+  /**
+   * Whether this part can be used. Default true. Pass false while it is on the
+   * page but out of use, such as a Pay button you disabled because the card
+   * input failed: it then counts as down, and its children stay mounted. With
+   * nothing broken it has to be true, or a sweep reports a problem.
+   */
+  available?: boolean | undefined;
   children?: ReactNode;
 }
 
 /**
  * Marks a region whose survival a blast-radius sweep measures. It renders its
  * children and nothing else; outside a sweep it does nothing at all. The
- * region is up while it is mounted and committed, so a boundary that swaps it
- * for a fallback takes it down.
+ * region is up while it is mounted, committed and available, so a boundary that
+ * swaps it for a fallback takes it down, and so does the app with
+ * `available={false}`.
  */
 export function SteadyState({
   id,
   requires,
+  available,
   children,
 }: SteadyStateProps): ReactElement {
   const { sweep } = useContext(ChaosContext);
   return sweep ? (
-    createElement(sweep.Region, { id, requires }, children)
+    createElement(sweep.Region, { id, requires, available }, children)
   ) : (
     <>{children}</>
   );

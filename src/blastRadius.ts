@@ -102,6 +102,59 @@ export interface BlastRadiusReport {
   };
 }
 
+export interface RecoveryOptions extends Omit<BlastRadiusOptions, 'onRow'> {
+  /**
+   * Does what a person would do after the crash of `fault`, such as pressing
+   * "Try again". The sweep calls it once the crash is judged and the fault is
+   * over, awaits it, and waits for the app to settle once more. What it returns
+   * is not used.
+   */
+  recover: (fault: string) => unknown;
+  /**
+   * Faults whose way back is not checked, for a part that is meant to stay
+   * away until the next visit. `recover` is not called for them.
+   */
+  except?: readonly string[] | undefined;
+  /** Called after each fault, for progress. */
+  onRow?: ((row: RecoveryRow) => void) | undefined;
+}
+
+/**
+ * A broken hypothesis: one of a blast radius, or
+ * - `stuck`: the region was up before the crash, and is not up again after
+ *   `recover`. It did not come back, or it was lost while recovering.
+ */
+export interface RecoveryViolation extends Omit<BlastRadiusViolation, 'kind'> {
+  kind: BlastRadiusViolation['kind'] | 'stuck';
+}
+
+export interface RecoveryRow extends Omit<BlastRadiusRow, 'violations'> {
+  /**
+   * Region id to `up` or `down` once the app settled after `recover`, or null
+   * when the way back was not checked, because the fault is in `except`, was
+   * unreached or escaped. A region that nobody can tell from a stand-in with
+   * its id is a problem, and `down`, and so is one that was not up before the
+   * crash.
+   */
+  recovery: Record<string, 'up' | 'down'> | null;
+  violations: RecoveryViolation[];
+  /**
+   * A query string that replays this fault, read by
+   * `readChaosFaultsFromLocation()`. The fault never ends there, so it shows
+   * the crash and not the way back.
+   */
+  replay: string;
+}
+
+export interface RecoveryReport extends Omit<
+  BlastRadiusReport,
+  'rows' | 'violations'
+> {
+  /** One row per fault: the discovered sites, then any extra `faults`. */
+  rows: RecoveryRow[];
+  violations: RecoveryViolation[];
+}
+
 /** Renders nothing once an error escapes every boundary in the app, and records it. */
 class ExperimentRoot extends Component<
   { recorder: Recorder; children?: ReactNode },
@@ -133,6 +186,34 @@ export async function runBlastRadius(
   app: ReactElement,
   options: BlastRadiusOptions,
 ): Promise<BlastRadiusReport> {
+  // With no way back to check, nothing is `stuck`.
+  return sweep(app, options) as Promise<BlastRadiusReport>;
+}
+
+/**
+ * Measures the blast radius of every chaos site in `app`, as `runBlastRadius`
+ * does, and checks that the page can come back. Once a crash is judged, it ends
+ * the fault, calls `recover` to do what a person would do, waits for the app to
+ * settle, and expects every region that was up before the crash to be up again.
+ * One that is not is `stuck`.
+ */
+export async function runRecovery(
+  app: ReactElement,
+  options: RecoveryOptions,
+): Promise<RecoveryReport> {
+  return sweep(app, options, options) as Promise<RecoveryReport>;
+}
+
+/** A row of either report: `recovery` is there when the way back is checked. */
+export type SweepRow = Omit<RecoveryRow, 'recovery'> &
+  Partial<Pick<RecoveryRow, 'recovery'>>;
+
+/** One sweep, which also checks the way back when it is told how. */
+async function sweep(
+  app: ReactElement,
+  options: BlastRadiusOptions | RecoveryOptions,
+  wayBack?: RecoveryOptions,
+): Promise<Omit<RecoveryReport, 'rows'> & { rows: SweepRow[] }> {
   const quietMs = options.quietMs ?? 50;
   const timeoutMs = options.timeoutMs ?? 2000;
   const problemSet = new Set<string>();
@@ -180,6 +261,14 @@ export async function runBlastRadius(
     );
   }
   checkUnique(baseline.regions, problems);
+  const unavailable = new Set(
+    baseline.regions
+      .filter((region) => !region.available)
+      .map((region) => region.id),
+  );
+  for (const id of unavailable) {
+    problems.push(notAvailable(id));
+  }
   const sites = idsInTreeOrder(baseline.sites, 'site', baseline.recorder);
   const regionIds = idsInTreeOrder(
     baseline.regions,
@@ -216,7 +305,13 @@ export async function runBlastRadius(
   }
 
   const faults = [...new Set([...sites, ...(options.faults ?? [])])];
-  const rows: BlastRadiusRow[] = [];
+  const except = new Set(wayBack?.except);
+  for (const id of except) {
+    if (!faults.includes(id)) {
+      problems.push(`except has "${id}", which is not a fault of this sweep.`);
+    }
+  }
+  const rows: SweepRow[] = [];
   for (const fault of faults) {
     const row = await mount(async (recorder) => {
       await settle(recorder, `before "${fault}" was injected`);
@@ -226,24 +321,33 @@ export async function runBlastRadius(
           `The app crashed before "${fault}" was injected: ${describeError(crash.error)}`,
         );
       }
-      // The steady state this fault lands on: each region on screen, with
-      // its scope and requires as they were.
-      const before = [...recorder.regions.values()];
-      checkUnique(before, problems);
+      const onScreen = [...recorder.regions.values()];
+      checkUnique(onScreen, problems);
+      // The steady state this fault lands on: each region that is up, with
+      // its scope and requires as they were. Only these are judged.
+      const before = regionsUp(recorder);
       const missing = regionIds.filter(
         (id) => !before.some((region) => region.id === id),
       );
-      if (missing.length && !crash) {
-        problems.push(
-          `Before "${fault}" was injected, "${missing.join('", "')}" was not up as in the baseline, so it was not judged.`,
-        );
+      // One that was unavailable in the baseline already has its problem.
+      const changed = missing.filter((id) => !unavailable.has(id));
+      if (changed.length && !crash) {
+        problems.push(notUp(fault, changed));
+      }
+      // A region the baseline did not have is in no row, so name it here.
+      for (const { id, available } of onScreen) {
+        if (!available && !regionIds.includes(id)) {
+          problems.push(
+            `Before "${fault}" was injected, "${id}" was not available; a region has to be available before a crash to be judged.`,
+          );
+        }
       }
       // A fault with no site on screen is not injected, so a site that
       // mounts later renders as usual and the row stays unreached.
       const injected = inject(recorder, fault);
       if (injected) await settle(recorder, `with "${fault}" failing`);
       const gone = before.filter(
-        (region) => !recorder.regions.has(region.token),
+        (region) => !recorder.regions.get(region.token)?.available,
       );
       const after = recorder.escapes.filter((e) => e.afterFault);
       const stray = after.find((e) => !e.injected);
@@ -256,30 +360,51 @@ export async function runBlastRadius(
       const reached =
         injected && !stray && (escaped || recorder.confirmed.length > 0);
       const down = new Set([...missing, ...gone.map((region) => region.id)]);
-      const violations = reached
+      const violations: RecoveryViolation[] = reached
         ? judge(fault, before, gone, recorder.confirmed).sort(
             (x, y) => regionIds.indexOf(x.region) - regionIds.indexOf(y.region),
           )
         : [];
-      const result: BlastRadiusRow = {
+      const end =
+        wayBack && reached && !escaped && !except.has(fault)
+          ? await comeBack(recorder, fault, before, wayBack, {
+              problems,
+              settle,
+            })
+          : undefined;
+      if (end) {
+        violations.push(
+          ...end.stuck.sort(
+            (x, y) => regionIds.indexOf(x.region) - regionIds.indexOf(y.region),
+          ),
+        );
+      }
+      const result: SweepRow = {
         fault,
         outcome: !reached
           ? 'unreached'
           : escaped
             ? 'escaped'
-            : violations.length
+            : violations.length || end?.crashed
               ? 'violated'
               : 'contained',
         regions: Object.fromEntries(
           regionIds.map((id) => [id, down.has(id) ? 'down' : 'up'] as const),
         ),
+        ...(wayBack && {
+          recovery: end
+            ? Object.fromEntries(
+                regionIds.map((id) => [id, end.back.has(id) ? 'up' : 'down']),
+              )
+            : null,
+        }),
         violations,
         replay: `?${CHAOS_FAULT_KEY}=${encodeURIComponent(fault)}`,
       };
       return result;
     });
     rows.push(row);
-    options.onRow?.(row);
+    (options as { onRow?: (row: SweepRow) => void }).onRow?.(row);
   }
 
   const count = (outcome: BlastRadiusRow['outcome']) =>
@@ -303,6 +428,28 @@ export async function runBlastRadius(
     violations: rows.flatMap((row) => row.violations),
     summary,
   };
+}
+
+const notAvailable = (id: string) =>
+  `"${id}" was not available with nothing broken; a region has to be available before a crash to be judged.`;
+
+const notUp = (fault: string, ids: string[]) =>
+  `Before "${fault}" was injected, "${ids.join('", "')}" was not up as in the baseline, so it was not judged.`;
+
+/**
+ * Whether a region of `row` may be down because it was down before the crash,
+ * so that nobody judged it. A report says that only in its problems.
+ */
+export function holdsUnjudged(row: SweepRow, problems: string[]): boolean {
+  const down = Object.keys(row.regions).filter(
+    (id) => row.regions[id] === 'down',
+  );
+  const [start, end] = notUp(row.fault, ['\0']).split('\0') as [string, string];
+  return (
+    row.outcome !== 'unreached' &&
+    (down.some((id) => problems.includes(notAvailable(id))) ||
+      problems.some((text) => text.startsWith(start) && text.endsWith(end)))
+  );
 }
 
 /** Region ids must be unique on screen, so each loss has one name. */
@@ -340,8 +487,85 @@ function inject(recorder: Recorder, fault: string): boolean {
   return injected;
 }
 
+/** The regions that are up now, before a crash or on the way back: on screen and available. */
+function regionsUp(recorder: Recorder): LiveRegion[] {
+  return [...recorder.regions.values()].filter((region) => region.available);
+}
+
 /**
- * Judges one fault against the regions that were on screen before it.
+ * Ends `fault`, has the app try again, and looks which of the regions that were
+ * up before the crash (`upBefore`) are up again.
+ */
+async function comeBack(
+  recorder: Recorder,
+  fault: string,
+  upBefore: LiveRegion[],
+  options: RecoveryOptions,
+  {
+    problems,
+    settle,
+  }: {
+    problems: { push(problem: string): void };
+    settle: (recorder: Recorder, when: string) => Promise<void>;
+  },
+): Promise<{
+  /** Ids of the regions that were up before the crash and are up again. */
+  back: Set<string>;
+  stuck: RecoveryViolation[];
+  /** An error escaped every boundary on the way back. */
+  crashed: boolean;
+}> {
+  const whileFailing = regionsUp(recorder);
+  const escapes = recorder.escapes.length;
+  recorder.lift();
+  try {
+    await options.recover(fault);
+  } catch (error) {
+    problems.push(
+      `recover failed after "${fault}" crashed: ${firstLine(error)}`,
+    );
+  }
+  await settle(recorder, `on the way back from "${fault}"`);
+  const crash = recorder.escapes[escapes];
+  if (crash) {
+    problems.push(
+      `While recovering from "${fault}", an error escaped every boundary, so the whole page went down: ${describeError(crash.error)}`,
+    );
+  }
+
+  const up = regionsUp(recorder);
+  // By id as well: a page may reuse a mounted region for another part.
+  const has = (regions: LiveRegion[], { token, id }: LiveRegion) =>
+    regions.some((region) => region.token === token && region.id === id);
+  const named = (regions: LiveRegion[], id: string) =>
+    regions.some((region) => region.id === id);
+  // A fallback may show a region under the id of the lost one. Which of the two
+  // is up now, nothing tells: React hands the stand-in's instance to the real
+  // region when that takes its place in the tree, and mounts a new stand-in
+  // when the page crashes again.
+  const standIns = whileFailing.filter((region) => !has(upBefore, region));
+  const back = new Set<string>();
+  const stuck: RecoveryViolation[] = [];
+  for (const region of upBefore) {
+    const { id } = region;
+    if (has(up, region) || (named(up, id) && !named(standIns, id))) {
+      back.add(id);
+    } else if (named(up, id)) {
+      problems.push(
+        `While "${fault}" was failing, a fallback showed a region "${id}" too, so nobody can tell whether the real one came back; give the stand-in an id of its own.`,
+      );
+    } else if (!stuck.some((violation) => violation.region === id)) {
+      const message = has(whileFailing, region)
+        ? `"${id}" survived the crash of "${fault}", but was lost while recovering.`
+        : `"${id}" went down when "${fault}" crashed, and did not come back.`;
+      stuck.push({ fault, region: id, kind: 'stuck', message });
+    }
+  }
+  return { back, stuck, crashed: crash !== undefined };
+}
+
+/**
+ * Judges one fault against the regions that were up before it.
  *
  * A region may go down when it has the fault's id, holds the place
  * the fault was thrown, or sits inside the fault's site; and, from there, when
@@ -507,4 +731,13 @@ function describeError(error: unknown): string {
   return error instanceof Error
     ? `${error.name}: ${error.message}`
     : String(error);
+}
+
+/** The error in one line: Testing Library prints the whole page after the first. */
+function firstLine(error: unknown): string {
+  const text =
+    error instanceof Error
+      ? `${error.name}: ${error.message.trim()}`
+      : String(error).trim();
+  return text.split('\n', 1)[0]!;
 }
