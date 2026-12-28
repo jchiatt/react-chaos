@@ -226,12 +226,82 @@ describe('runBlastRadius', () => {
       </Boundary>,
     );
     expect(report.problems).toContain(
-      'The region "pay" is not available in the steady state.',
+      '"pay" was not available with nothing broken; a region has to be available before a crash to be judged.',
     );
     expect(rowOf(report, 'card-input').regions).toEqual({
       card: 'down',
       pay: 'down',
     });
+    expect(report.ok).toBe(false);
+  });
+
+  /**
+   * Sweeps a card field that crashes and a Pay button outside its boundary,
+   * which stays mounted. `available` says whether Pay can be used in the first
+   * mount, and then in the one where the card field crashes.
+   */
+  const sweepPay = (...available: [first: boolean, crash: boolean]) => {
+    let mounts = 0;
+    let payWorks = true;
+    const Pay = () => (
+      <SteadyState id="pay" requires={['card']} available={payWorks}>
+        <button disabled={!payWorks}>Pay</button>
+      </SteadyState>
+    );
+    return sweep(
+      <>
+        <Boundary>
+          <SteadyState id="card">
+            <Chaos id="card-input">card</Chaos>
+          </SteadyState>
+        </Boundary>
+        <Pay />
+      </>,
+      {
+        mount: (element) => {
+          payWorks = available[mounts++];
+          return mount(element);
+        },
+      },
+    );
+  };
+
+  test('a region that is unavailable from the start is down, not half-alive', async () => {
+    const report = await sweepPay(false, false);
+    expect(rowOf(report, 'card-input')).toMatchObject({
+      outcome: 'contained',
+      regions: { card: 'down', pay: 'down' },
+      violations: [],
+    });
+    expect(report.problems).toEqual([
+      '"pay" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region that was unavailable only in the first mount is up and judged', async () => {
+    const report = await sweepPay(false, true);
+    const row = rowOf(report, 'card-input');
+    expect(row.regions).toEqual({ card: 'down', pay: 'up' });
+    expect(row.violations.map((v) => [v.region, v.kind])).toEqual([
+      ['pay', 'half-alive'],
+    ]);
+    expect(report.problems).toEqual([
+      '"pay" was not available with nothing broken; a region has to be available before a crash to be judged.',
+    ]);
+    expect(report.ok).toBe(false);
+  });
+
+  test('a region that is unavailable only before a later crash is a problem and not judged', async () => {
+    const report = await sweepPay(true, false);
+    expect(rowOf(report, 'card-input')).toMatchObject({
+      outcome: 'contained',
+      regions: { card: 'down', pay: 'down' },
+      violations: [],
+    });
+    expect(report.problems).toEqual([
+      'Before "card-input" was injected, "pay" was not up as in the baseline, so it was not judged.',
+    ]);
     expect(report.ok).toBe(false);
   });
 

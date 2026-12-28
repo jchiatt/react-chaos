@@ -180,17 +180,16 @@ export async function runBlastRadius(
     );
   }
   checkUnique(baseline.regions, problems);
-  const unavailableBaseline = baseline.regions.filter(
-    (region) => !region.available,
-  );
-  for (const id of new Set(unavailableBaseline.map((region) => region.id))) {
-    problems.push(`The region "${id}" is not available in the steady state.`);
-  }
-  const baselineUp = new Set(
+  const unavailable = new Set(
     baseline.regions
-      .filter((region) => region.available)
+      .filter((region) => !region.available)
       .map((region) => region.id),
   );
+  for (const id of unavailable) {
+    problems.push(
+      `"${id}" was not available with nothing broken; a region has to be available before a crash to be judged.`,
+    );
+  }
   const sites = idsInTreeOrder(baseline.sites, 'site', baseline.recorder);
   const regionIds = idsInTreeOrder(
     baseline.regions,
@@ -237,29 +236,28 @@ export async function runBlastRadius(
           `The app crashed before "${fault}" was injected: ${describeError(crash.error)}`,
         );
       }
-      // The steady state this fault lands on: each region on screen, with
-      // its scope and requires as they were.
-      const before = [...recorder.regions.values()];
-      checkUnique(before, problems);
+      const onScreen = [...recorder.regions.values()];
+      checkUnique(onScreen, problems);
+      // The steady state this fault lands on: each region that is up, with
+      // its scope and requires as they were. Only these are judged.
+      const before = onScreen.filter((region) => region.available);
       const missing = regionIds.filter(
-        (id) =>
-          baselineUp.has(id) &&
-          !before.some((region) => region.id === id && region.available),
+        (id) => !before.some((region) => region.id === id),
       );
-      if (missing.length && !crash) {
+      // One that was unavailable in the baseline already has its problem.
+      const changed = missing.filter((id) => !unavailable.has(id));
+      if (changed.length && !crash) {
         problems.push(
-          `Before "${fault}" was injected, "${missing.join('", "')}" was not up as in the baseline, so it was not judged.`,
+          `Before "${fault}" was injected, "${changed.join('", "')}" was not up as in the baseline, so it was not judged.`,
         );
       }
       // A fault with no site on screen is not injected, so a site that
       // mounts later renders as usual and the row stays unreached.
       const injected = inject(recorder, fault);
       if (injected) await settle(recorder, `with "${fault}" failing`);
-      const gone = before.filter((region) => {
-        if (!region.available) return false;
-        const current = recorder.regions.get(region.token);
-        return !current || !current.available;
-      });
+      const gone = before.filter(
+        (region) => !recorder.regions.get(region.token)?.available,
+      );
       const after = recorder.escapes.filter((e) => e.afterFault);
       const stray = after.find((e) => !e.injected);
       if (stray) {
@@ -270,11 +268,7 @@ export async function runBlastRadius(
       const escaped = after.some((e) => e.injected);
       const reached =
         injected && !stray && (escaped || recorder.confirmed.length > 0);
-      const down = new Set([
-        ...missing,
-        ...unavailableBaseline.map((region) => region.id),
-        ...gone.map((region) => region.id),
-      ]);
+      const down = new Set([...missing, ...gone.map((region) => region.id)]);
       const violations = reached
         ? judge(fault, before, gone, recorder.confirmed).sort(
             (x, y) => regionIds.indexOf(x.region) - regionIds.indexOf(y.region),
@@ -360,7 +354,7 @@ function inject(recorder: Recorder, fault: string): boolean {
 }
 
 /**
- * Judges one fault against the regions that were on screen before it.
+ * Judges one fault against the regions that were up before it.
  *
  * A region may go down when it has the fault's id, holds the place
  * the fault was thrown, or sits inside the fault's site; and, from there, when
