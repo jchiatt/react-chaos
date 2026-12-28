@@ -1,6 +1,7 @@
 // What people come to do.
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import videos from '../../src/data/videos.json';
 import { open, site, start, stop } from './serve';
 
 beforeAll(start);
@@ -313,45 +314,80 @@ test('the signup example keeps what a visitor typed', async () => {
   await other.close();
 });
 
-const video = '/video/react-chaos-2-1.mp4';
-if (existsSync(`dist${video}`))
-  test('the video plays with its captions, and jumps', async () => {
-    const part = await fetch(site + video, {
+describe.each(videos)('the video of $release', ({ release, file, length }) => {
+  const source = `/video/${file}`;
+  const path = `/releases/${release.replace(/\.0$/, '')}`;
+  const here = existsSync(`dist${source}`);
+
+  test.runIf(here)('plays with its captions, and jumps', async () => {
+    const part = await fetch(site + source, {
       headers: { range: 'bytes=0-99' },
     });
     expect(part.status).toBe(206);
     expect(part.headers.get('content-length')).toBe('100');
-    const { page, wrong, close } = await open('/releases/2.1');
+    const { page, wrong, close } = await open(path);
     const player = page.locator('video');
     expect(await player.getAttribute('preload')).toBe('none');
     expect(await player.getAttribute('autoplay')).toBeNull();
-    await page.getByText('Read it instead').click();
-    await page.getByRole('button', { name: 'Play from 3:34' }).click();
-    const state = await page.waitForFunction(() => {
+    expect(await player.locator('source').getAttribute('src')).toBe(source);
+    const poster = await fetch(site + (await player.getAttribute('poster')));
+    expect(poster.headers.get('content-type')).toBe('image/jpeg');
+    await page.getByText(`${length}, with captions`).waitFor();
+
+    // From the keyboard, to the last scene but one.
+    await page.getByText('Read it instead').focus();
+    await page.keyboard.press('Enter');
+    const scene = page.locator('.tour li').nth(-2);
+    const button = scene.getByRole('button', { name: /^Play from / });
+    const [minutes, seconds] = (await button.innerText()).split(':');
+    const at = Number(minutes) * 60 + Number(seconds);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const state = await page.waitForFunction((at) => {
       const video = document.querySelector('video')!;
-      const [cue] = video.textTracks[0]?.activeCues ?? [];
+      const track = video.textTracks[0];
+      const cue = [...(track?.activeCues ?? [])].find(
+        ({ startTime }) => startTime >= at,
+      );
       return (
-        video.currentTime > 215 &&
         cue && {
-          time: video.currentTime,
           paused: video.paused,
-          said: (cue as VTTCue).text,
+          focused: document.activeElement === video,
+          captions: track!.mode,
+          said: (cue as VTTCue).text.replace(/\s+/g, ' '),
           width: video.videoWidth,
+          length: `${Math.floor(video.duration / 60)}:${String(Math.floor(video.duration % 60)).padStart(2, '0')}`,
         }
       );
-    });
-    expect(await state.jsonValue()).toMatchObject({
+    }, at);
+    const { said, ...rest } = (await state.jsonValue())!;
+    expect(rest).toEqual({
       paused: false,
+      focused: true,
+      captions: 'showing',
       width: 1920,
-      said: expect.stringMatching(/one comma five|of Europe/),
+      length,
     });
+    expect(await scene.innerText()).toContain(said);
     expect(wrong).toEqual([]);
     await close();
   });
-else
-  test('without the video there is its text, and no broken player', async () => {
-    const { page, close } = await open('/releases/2.1');
-    expect(await page.locator('video').count()).toBe(0);
-    await page.getByText('Type one comma five as a tip').waitFor();
-    await close();
-  });
+
+  test.skipIf(here)(
+    'is not here: there is its text, and no broken player',
+    async () => {
+      const { page, wrong, close } = await open(path);
+      expect(await page.locator('video').count()).toBe(0);
+      await page.locator('.tour li').last().waitFor();
+      expect(await page.locator('.tour button').count()).toBe(0);
+      await page.goto(`${site}/releases`);
+      await page
+        .getByRole('link', {
+          name: `Read about ${path.slice('/releases/'.length)}, with`,
+        })
+        .waitFor();
+      expect(wrong).toEqual([]);
+      await close();
+    },
+  );
+});

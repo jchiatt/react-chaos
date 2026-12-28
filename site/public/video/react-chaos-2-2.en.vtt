@@ -1,0 +1,96 @@
+WEBVTT
+
+00:00:01.600 --> 00:00:05.440
+When this card field crashes, an
+error boundary catches it.
+
+00:00:05.460 --> 00:00:09.250
+The rest of the page stays up, the
+customer is offered another try,
+
+00:00:09.312 --> 00:00:11.492
+and Pay is disabled in the meantime.
+
+00:00:12.017 --> 00:00:15.279
+They press Try again, and the
+card field is back.
+
+00:00:15.369 --> 00:00:17.277
+They type the number once more.
+
+00:00:17.297 --> 00:00:18.986
+But Pay is still disabled.
+
+00:00:19.406 --> 00:00:22.497
+The customer cannot pay until
+they reload the page.
+
+00:00:23.167 --> 00:00:28.089
+React Chaos is a tool that crashes the React
+components you choose, on purpose.
+
+00:00:28.549 --> 00:00:32.527
+In an ordinary test, runRecovery
+crashes the card field, lets it
+
+00:00:32.547 --> 00:00:34.929
+work again, and calls your
+recover function.
+
+00:00:35.321 --> 00:00:36.981
+That does what the customer did:
+
+00:00:37.001 --> 00:00:38.557
+it presses Try again.
+
+00:00:39.117 --> 00:00:43.337
+Every part you marked that was up before
+the crash has to be up again.
+
+00:00:43.357 --> 00:00:44.739
+The card field came back.
+
+00:00:45.051 --> 00:00:49.037
+Pay did not. The report calls it
+stuck, and the test fails.
+
+00:00:50.550 --> 00:00:55.552
+The fix is one line: when the boundary
+resets, say that the card works again.
+
+00:00:55.954 --> 00:00:58.520
+Now the same test passes, and
+the customer can pay.
+
+00:01:00.867 --> 00:01:03.619
+Disabling Pay during the crash was right.
+
+00:01:03.669 --> 00:01:06.987
+But version two point one saw a button
+still on the page without
+
+00:01:07.007 --> 00:01:10.751
+the card field it needs, and
+called it half-alive.
+
+00:01:10.771 --> 00:01:12.027
+That was a false alarm.
+
+00:01:12.583 --> 00:01:16.925
+Two point two adds an available prop, and
+this checkout already has it.
+
+00:01:16.945 --> 00:01:19.757
+While Pay is disabled, it counts as down.
+
+00:01:19.777 --> 00:01:24.143
+That ends the false alarm, and it is how
+runRecovery saw that Pay was stuck.
+
+00:01:24.783 --> 00:01:28.695
+Install React Chaos from npm, as
+a dev dependency.
+
+00:01:28.883 --> 00:01:33.195
+The guide, with a test you can copy,
+is at reactchaos.dev.

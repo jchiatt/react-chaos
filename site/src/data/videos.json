@@ -1,0 +1,22 @@
+[
+  {
+    "release": "2.2.0",
+    "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.2.0/react-chaos-2-2.mp4",
+    "file": "react-chaos-2-2.mp4",
+    "bytes": 12879989,
+    "sha256": "0f841b38d77d3e0e36bbe6d0ea39bdc502a0e829a923b74413e41263aab5fc35",
+    "caption": "A Pay button that stays disabled",
+    "length": "1:36",
+    "spokenLength": "a minute and a half"
+  },
+  {
+    "release": "2.1.0",
+    "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.1.0/react-chaos-2-1.mp4",
+    "file": "react-chaos-2-1.mp4",
+    "bytes": 19980158,
+    "sha256": "5fb6393bed7a4afbeb5c7ec2221797b6e4e79ece122434638d03fcc288f3d874",
+    "caption": "The three tools at work",
+    "length": "4:26",
+    "spokenLength": "four and a half minutes"
+  }
+]

@@ -1,7 +1,7 @@
 ---
 import { getCollection, render } from 'astro:content';
 import { announced } from '../../data/releases';
-import { isInVideo } from '../../data/video';
+import { videoOf } from '../../data/video';
 import Page from '../../layouts/Page.astro';
 import '../../styles/article.css';
 
@@ -16,7 +16,7 @@ const releases = await Promise.all(
 
 const promise = (version: string) => {
   const name = version.replace(/\.0$/, '');
-  return isInVideo(version)
+  return videoOf(version)?.here
     ? `See ${name} in a video, with every part explained`
     : `Read about ${name}, with every part explained`;
 };

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { finishExample, finishPages } from './finish.mjs';
-import { fetchVideo } from './video.mjs';
+import { fetchVideos } from './video.mjs';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -18,7 +18,7 @@ function run(folder, command, ...words) {
 }
 
 rmSync(at('../dist'), { recursive: true, force: true });
-await fetchVideo();
+await fetchVideos();
 run('..', 'npx', '--no', 'astro', 'build');
 
 for (const name of ['storefront', 'design-system', 'signup']) {

@@ -1,11 +1,31 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { file, release } from './video.json';
+import { scenesOf } from './transcript';
+import videos from './videos.json';
 
-export const source = `/video/${file}`;
+const transcripts = import.meta.glob<string>('./*-transcript.txt', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
 
-/** Whether the build found the video (scripts/video.mjs). A page that has none does not promise one. */
-export const hasVideo = existsSync(join(process.cwd(), 'public', source));
+/** The video of a release, if it has one: an entry of videos.json, and the files named after it. */
+export function videoOf(version: string) {
+  const video = videos.find(({ release }) => release === version);
+  if (!video) return undefined;
+  const name = video.file.replace(/\.mp4$/, '');
+  const transcript = transcripts[`./${name}-transcript.txt`];
+  if (!transcript) throw new Error(`${video.file} has no transcript`);
+  const source = `/video/${video.file}`;
+  return {
+    ...video,
+    source,
+    poster: `/video/${name}-poster.jpg`,
+    captions: `/video/${name}.en.vtt`,
+    scenes: scenesOf(transcript),
+    /** Whether the build found it (scripts/video.mjs). A page that has none does not promise one. */
+    here: existsSync(join(process.cwd(), 'public', source)),
+  };
+}
 
-/** Whether this release is the one the video is about, and the video is here. */
-export const isInVideo = (version: string) => hasVideo && version === release;
+export type Video = NonNullable<ReturnType<typeof videoOf>>;

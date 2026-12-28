@@ -1,0 +1,27 @@
+React Chaos 2.2: transcript
+
+One narrator (a synthetic voice). The times are where each scene starts.
+
+0:00  A card field crashes
+When this card field crashes, an error boundary catches it. The rest of the page stays up, the customer is offered another try, and Pay is disabled in the meantime.
+
+0:11  Try again, and Pay stays disabled
+They press Try again, and the card field is back. They type the number once more. But Pay is still disabled. The customer cannot pay until they reload the page.
+
+0:22  runRecovery, in an ordinary test
+React Chaos is a tool that crashes the React components you choose, on purpose. In an ordinary test, runRecovery crashes the card field, lets it work again, and calls your recover function. That does what the customer did: it presses Try again.
+
+0:38  The report: stuck
+Every part you marked that was up before the crash has to be up again. The card field came back. Pay did not. The report calls it stuck, and the test fails.
+
+0:50  The one-line fix
+The fix is one line: when the boundary resets, say that the card works again. Now the same test passes, and the customer can pay.
+
+1:00  A button disabled on purpose
+Disabling Pay during the crash was right. But version two point one saw a button still on the page without the card field it needs, and called it half-alive. That was a false alarm.
+
+1:12  available
+Two point two adds an available prop, and this checkout already has it. While Pay is disabled, it counts as down. That ends the false alarm, and it is how runRecovery saw that Pay was stuck.
+
+1:24  Install it
+Install React Chaos from npm, as a dev dependency. The guide, with a test you can copy, is at reactchaos.dev.

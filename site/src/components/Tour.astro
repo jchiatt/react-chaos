@@ -1,12 +1,17 @@
 ---
 /**
- * The release video and what it says. The video is fetched when the site is
- * built (scripts/video.mjs); without it only the words are here.
+ * The video of a release and what it says. The video is fetched when the site
+ * is built (scripts/video.mjs); without it only the words are here.
  */
 import { Mark } from './Mark';
-import { scenes } from '../data/transcript';
-import { hasVideo as here, source } from '../data/video';
+import type { Video } from '../data/video';
 
+interface Props {
+  video: Video;
+}
+const { release, here, source, poster, captions, scenes, caption, length, spokenLength } =
+  Astro.props.video;
+const name = release.replace(/\.0$/, '');
 ---
 
 <section class="tour" aria-labelledby="tour">
@@ -19,13 +24,13 @@ import { hasVideo as here, source } from '../data/video';
           preload="none"
           width="1920"
           height="1080"
-          poster="/video/react-chaos-2-1-poster.jpg"
-          aria-label="A tour of React Chaos 2.1, four and a half minutes"
+          poster={poster}
+          aria-label={`A tour of React Chaos ${name}, ${spokenLength}`}
         >
           <source src={source} type="video/mp4" />
           <track
             kind="captions"
-            src="/video/react-chaos-2-1.en.vtt"
+            src={captions}
             srclang="en"
             label="English"
             default
@@ -33,13 +38,13 @@ import { hasVideo as here, source } from '../data/video';
           <a href={source}>Download the video</a>
         </video>
         <figcaption>
-          <Mark kind="up" label="" /> The three tools at work <span>4:26, with captions</span>
+          <Mark kind="up" label="" /> {caption} <span>{length}, with captions</span>
         </figcaption>
       </figure>
     )
   }
   <details open={!here}>
-    <summary id="tour">{here ? 'Read it instead' : 'A tour of 2.1, in words'}</summary>
+    <summary id="tour">{here ? 'Read it instead' : `A tour of ${name}, in words`}</summary>
     <p class="tour-voice">
       {here ? 'The narrator is a synthetic voice. A time starts the video there.' : 'The words of a video tour, with the time each scene starts.'}
     </p>
