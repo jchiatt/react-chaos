@@ -1,26 +1,28 @@
-// Fetches the release video into public/video/. It is not in git: it is a
-// file of the GitHub release. Until that exists the site is built without it,
-// and the page shows the transcript alone.
+// Fetches the videos of the releases into public/video/. They are not in git:
+// each is a file of its GitHub release. The site is built without one that is
+// not there, and that release's page shows the transcript alone.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
-const video = JSON.parse(readFileSync(at('../src/data/video.json'), 'utf8'));
-const file = at(`../public/video/${video.file}`);
+const videos = JSON.parse(readFileSync(at('../src/data/videos.json'), 'utf8'));
 
-/** Throws when the bytes are not the video this page is about. */
-function check(bytes, from) {
+/** Throws when the bytes are not the video the page is about. */
+function check(video, bytes, from) {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   if (bytes.length !== video.bytes || sha256 !== video.sha256)
     throw new Error(
-      `${from} is not the file named in src/data/video.json: ${bytes.length} bytes, sha256 ${sha256}`,
+      `${from} is not the file named in src/data/videos.json: ${bytes.length} bytes, sha256 ${sha256}`,
     );
 }
 
-export async function fetchVideo() {
+export const fetchVideos = () => Promise.all(videos.map(fetchVideo));
+
+async function fetchVideo(video) {
+  const file = at(`../public/video/${video.file}`);
   if (existsSync(file)) {
-    check(readFileSync(file), file);
+    check(video, readFileSync(file), file);
     return console.log(`video: ${video.file} is here`);
   }
   let why;
@@ -32,7 +34,7 @@ export async function fetchVideo() {
       why = `${answer.status} from ${video.url}`;
       if (answer.ok) {
         const bytes = Buffer.from(await answer.arrayBuffer());
-        check(bytes, video.url);
+        check(video, bytes, video.url);
         mkdirSync(at('../public/video'), { recursive: true });
         writeFileSync(file, bytes);
         return console.log(`video: ${video.file}, ${bytes.length} bytes`);
@@ -44,5 +46,7 @@ export async function fetchVideo() {
     }
     await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
   }
-  console.warn(`video: none, so the page shows the transcript alone (${why})`);
+  console.warn(
+    `video: no ${video.file}, so the page of ${video.release} shows the transcript alone (${why})`,
+  );
 }

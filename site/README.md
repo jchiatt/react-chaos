@@ -14,16 +14,16 @@ npm run preview      # dist/, with the headers of vercel.json
 
 ## Where things are
 
-| Path                  | What it is                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `src/pages/`          | The front page, the releases, the page for an address that is not there                                 |
-| `src/gibbon/`         | The music player on the front page, and the experiment around it                                        |
-| `src/content/docs/`   | The guides                                                                                              |
-| `samples/`            | Every piece of code the guides show                                                                     |
-| `src/output/`         | Every report the pages show, as the tools printed it                                                    |
-| `scripts/`            | The build: the video, the examples, the security policy. Also the fonts and the share image, drawn once |
-| `../CHANGELOG.md`     | The text of `/releases`                                                                                 |
-| `src/data/video.json` | Where the release video is, and its size and hash. The build fetches it                                 |
+| Path                   | What it is                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `src/pages/`           | The front page, the releases, the page for an address that is not there                                  |
+| `src/gibbon/`          | The music player on the front page, and the experiment around it                                         |
+| `src/content/docs/`    | The guides                                                                                               |
+| `samples/`             | Every piece of code the guides show                                                                      |
+| `src/output/`          | Every report the pages show, as the tools printed it                                                     |
+| `scripts/`             | The build: the videos, the examples, the security policy. Also the fonts and the share image, drawn once |
+| `../CHANGELOG.md`      | The text of `/releases`                                                                                  |
+| `src/data/videos.json` | Where the video of each release is, its size and hash, and its caption. The build fetches them           |
 
 ## Tests
 
@@ -38,4 +38,12 @@ The samples of the guides are type-checked and run. Most of them fail on purpose
 
 ## The video of a release
 
-It is a file of the GitHub release, not of the repository. Put its release, address, size and SHA-256 in `src/data/video.json`, and its poster, captions and transcript in `public/video/` and `src/data/`. Upload the file to the GitHub release first, then build: a page is made once, so a video that arrives later needs another build (in Vercel, Redeploy). Without the file, the site is built all the same, and the page shows the transcript.
+It is a file of the GitHub release, not of the repository. To add one, called `NAME.mp4`:
+
+1. Upload it to the GitHub release first. A page is made once, so a video that arrives later needs another build (in Vercel, Redeploy).
+2. Add an entry to `src/data/videos.json`: the release, the address, size and SHA-256 of the file, its caption, and its length in figures and in words.
+3. Add `NAME-poster.jpg` and `NAME.en.vtt` to `public/video/`, and `NAME-transcript.txt` to `src/data/`. In the transcript each scene starts with its time and its title on one line, as in the ones that are there.
+
+The release's page, made with `src/layouts/Release.astro`, then shows it after its first paragraph, and `/releases` points to it.
+
+If the build cannot fetch a video, the site is built all the same: that release's page shows the transcript, and `/releases` promises no video of it. The other videos stay. If the file is not the one its entry names, the build stops.

@@ -1,0 +1,26 @@
+---
+/** The page of a release: what it brings in a few words, its video if it has one, and the rest. */
+// The site's styles come first, so that a component's own can change them.
+import Page from './Page.astro';
+import Tour from '../components/Tour.astro';
+import { videoOf } from '../data/video';
+import '../styles/article.css';
+
+interface Props {
+  release: string;
+  title: string;
+  description: string;
+  heading: string;
+}
+const { release, title, description, heading } = Astro.props;
+const video = videoOf(release);
+---
+
+<Page title={title} description={description}>
+  <div class="article">
+    <h1>{heading}</h1>
+    <p class="lead"><slot name="lead" /></p>
+    {video && <Tour video={video} />}
+    <slot />
+  </div>
+</Page>
