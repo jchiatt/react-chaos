@@ -24,6 +24,7 @@ test('nothing is missing', () => {
     '/404',
     '/docs',
     '/docs/api',
+    '/docs/bad-responses',
     '/docs/blast-radius',
     '/docs/disaster-gallery',
     '/docs/error-boundaries',
@@ -36,6 +37,7 @@ test('nothing is missing', () => {
     '/releases',
     '/releases/2.1',
     '/releases/2.2',
+    '/releases/2.3',
   ]);
 });
 
@@ -159,6 +161,7 @@ test('a release promises a video only if its page has one', async () => {
       all.map((a) => [a.getAttribute('href')!, a.textContent!] as const),
     );
   expect(promises.map(([path]) => path)).toEqual([
+    '/releases/2.3',
     '/releases/2.2',
     '/releases/2.1',
   ]);
@@ -185,6 +188,7 @@ test('the feed and the map', async () => {
   const feed = await (await fetch(`${site}/releases/rss.xml`)).text();
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.1</link>');
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.2</link>');
+  expect(feed).toContain('<link>https://reactchaos.dev/releases/2.3</link>');
   expect(feed).toContain('runRecovery');
   expect(feed).not.toMatch(/(&lt;|<)(script|link rel)/);
   const map = await (await fetch(`${site}/sitemap-0.xml`)).text();

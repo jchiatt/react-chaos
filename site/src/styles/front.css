@@ -208,6 +208,7 @@
 
 @media (min-width: 64rem) {
   .band-code,
+  .band-responses,
   .band-gallery,
   .band-forms {
     grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr);
@@ -218,6 +219,7 @@
     grid-column: 1 / -1;
   }
   .band-code .astro-code,
+  .band-responses .astro-code,
   .buttons,
   .chain {
     align-self: center;

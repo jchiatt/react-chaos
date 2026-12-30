@@ -95,6 +95,7 @@ Now both come back, and the test passes.
 
 Some things to know:
 
+- **`stuck` for a part that you only disable needs `available`.** Without it a disabled button counts as up all the time. The report then says `half-alive`, about the crash, and nothing about the way back.
 - **A fallback with no button is found too.** Testing Library throws when there is nothing to press. The report then says that `recover` failed and what it was looking for, and the sweep goes on with the next crash.
 - **Wait for what has to load.** A page that shows a spinner looks settled. If "Try again" loads something, make `recover` async and wait in it until that is there.
 - **Some parts may stay away until the next visit.** Name their crashes in `except`, such as `except: ['recommendations']`. Their rows say `way back not checked`.
@@ -106,6 +107,7 @@ Some things to know:
 
 - **It breaks only what is on the screen.** A part that appears after a click is not found. Name it in `faults`, and the report shows it as `unreached`, so nobody takes it for a pass.
 - **It breaks only rendering**, the kind of error a boundary catches. Event handlers, effects and requests are not touched.
+- **It takes a part for up when nothing is in it.** A part that returns `null` because its data is missing is mounted, so it passes. [A test with bad responses](/docs/bad-responses) finds it.
 - **It cannot see that a part is out of use.** It takes a part for up as long as it is mounted, so a button that you disable is reported, unless you [say so with `available`](#a-button-that-is-disabled-on-purpose).
 - **`runBlastRadius` does not say whether a crashed part can come back.** [`runRecovery`](#check-the-way-back) does. It looks at which parts are up again, and not at what is in their fields, so it does not see that people lost what they typed.
 - **It needs patience with Suspense.** React keeps a fallback on the screen for up to 300 ms after it appears (500 ms in React 18), so give such an app a `quietMs` of about 400 (600 in React 18), or its own `settle`.

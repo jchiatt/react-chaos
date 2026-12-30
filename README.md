@@ -6,9 +6,10 @@
 
 You have error boundaries, and have probably never seen them work. React Chaos makes the parts you choose throw while they render, so you see what a crash does to the page before your users do. It is off until you turn it on. The same seed breaks the same parts every time, so any failure can be replayed.
 
-It also answers three questions your tests may not ask:
+It also answers four questions your tests may not ask:
 
 - **[What does one crash take down with it?](#measuring-the-blast-radius)**
+- **[Which part goes blank when a response is bad?](#finding-blank-parts-bad-responses)**
 - **[Which layouts break on real content?](#finding-layout-breakage-the-disaster-gallery)**
 - **[Where does a form disagree with its schema?](#fuzzing-forms)**
 
@@ -20,7 +21,9 @@ Try it on [reactchaos.dev](https://reactchaos.dev), a page you can break. The [g
 npm install --save-dev react-chaos
 ```
 
-It works with React 18 and 19, and comes as ESM and CommonJS with TypeScript types. The answers to the three questions need version 2.1 or later. `npm ls react-chaos` shows what you have.
+It works with React 18 and 19, and comes as ESM and CommonJS with TypeScript types. The answers to the four questions need version 2.1 or later, and the one about bad responses needs 2.3. `npm ls react-chaos` shows what you have.
+
+If your app itself imports `<Chaos>` or `<SteadyState>`, and the place that builds or runs it leaves out dev dependencies, install react-chaos as a normal dependency: `npm install --save-prod react-chaos`.
 
 ## Usage
 
@@ -122,6 +125,27 @@ Violations:
 From 2.2 on, [`runRecovery`](https://reactchaos.dev/docs/blast-radius#check-the-way-back) also checks that "Try again" brings the page back.
 
 Guide: [Blast radius](https://reactchaos.dev/docs/blast-radius).
+
+## Finding blank parts: bad responses
+
+A page can also fail without a crash. A field comes back `null`, a component returns `null`, and people look at nothing. No error is logged. `runBadResponses` gives your page one bad response at a time, in an ordinary test, and finds the part that goes blank or vanishes. Here a dashboard gets no profile:
+
+```text
+Bad responses: 0 of 1 held, 1 broken, 0 escaped, 0 unreached. NOT OK
+
+response \ region  dashboard
+profile is null    ✗          ✗ broken
+
+● has content   ○ gone, allowed or with another part   ✗ broken   · not judged
+
+Findings:
+  ✗ dashboard (blank), when: profile is null
+    "dashboard" is on the page with nothing to see in it. Say there what is wrong. If it is a skeleton that waits, give it aria-busy="true".
+```
+
+You choose the responses, with [Mock Service Worker](https://mswjs.io) or any stub of your own. React Chaos does not touch `fetch`.
+
+Guide: [Bad responses](https://reactchaos.dev/docs/bad-responses).
 
 ## Finding layout breakage: the Disaster Gallery
 

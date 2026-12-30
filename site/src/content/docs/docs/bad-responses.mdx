@@ -1,0 +1,170 @@
+---
+title: Bad responses
+description: Give a page one bad response at a time, in a test, and see which parts of it go blank.
+---
+
+import { Mark } from '../../../components/Mark';
+import Output from '../../../components/Output.astro';
+import Sample from '../../../components/Sample.astro';
+
+A dashboard gets its profile from your server. One day `profile` is `null`, and the component returns `null`. People sign in and see an empty page. Nothing threw, so no error boundary helped and no error was logged.
+
+`runBadResponses` gives your page such a response in an ordinary test. The test fails when a part of the page goes blank or vanishes. It needs react-chaos 2.3 or newer.
+
+```sh
+npm install --save-dev react-chaos vitest jsdom @testing-library/react msw
+```
+
+Copy this test and run it with `npx vitest run`. It has that mistake in it.
+
+<Sample file="bad-responses/dashboard.test.tsx" title="dashboard.test.tsx" />
+
+It fails, and prints this:
+
+<Output file="samples/dashboard.txt" label="Bad responses of the dashboard" />
+
+The dashboard is still mounted, but nothing is in it. Say what is wrong in its place:
+
+<Sample
+  file="bad-responses/dashboard-fixed.test.tsx"
+  region="fixed"
+  title="dashboard.test.tsx"
+/>
+
+Now the test passes. A message is all it asks for.
+
+The responses here come from [Mock Service Worker](https://mswjs.io) (MSW). Any stub works, as long as it can call `served` when it answers.
+
+## Test your own page
+
+**Mark what has to stay.** Wrap each part that matters to a user in `<SteadyState id>`. If you did that for a [blast radius](/docs/blast-radius#mark-your-own-page), you are done. Put the mark around the place where the data goes, and not around the data: `<SteadyState>{profile && …}</SteadyState>`, and not `{profile && <SteadyState>…}`.
+
+**Say when the normal page is there.** `ready` waits for something that only the normal data shows, such as the name `Ada`. If several things load, wait for the last one. A word that is on the page from the start, such as a heading, tells it nothing.
+
+**Name the bad responses.** Each gets a name of your own and a function that sets it up. Four kinds are worth a try for every request: a field that is `null`, a field that is missing, a request that fails, and one that never gets an answer.
+
+<Sample file="bad-responses/dashboard-fixed.test.tsx" region="responses" />
+
+**Call `served` where the response is sent**, inside the handler. This is the proof that the page asked for it. It hands back what you give it, so it fits around the response. You can also call it alone, as in the last one above.
+
+**Put the normal responses back** in `reset`. It runs each time the page has been unmounted.
+
+### If your app has a cache
+
+React Query, SWR, Apollo and others keep what they loaded. If the page is mounted again with the same cache, it shows the normal data, and the bad response tests nothing.
+
+Pass a function in place of the element, and make the client in it, as in `() => <App client={new QueryClient()} />`. Each mount then starts empty. If the cache cannot be made anew, clear it in `reset`.
+
+Turn retries off in the test, such as with `retry: false`. A client that tries again for some seconds keeps its spinner up meanwhile, and the page is judged before it gives up.
+
+### If a fallback takes over
+
+Some parts are meant to go. When this request fails, the component throws, and an error boundary shows a message in place of the part:
+
+<Sample file="bad-responses/fallback.test.tsx" region="page" />
+
+The test cannot see whether something stands where a part was. So say it, for the responses where it is right:
+
+<Sample file="bad-responses/fallback.test.tsx" region="responses" />
+
+The same goes for a `<Suspense>` around a part. While a response does not come, its fallback is there and the part is not.
+
+### If the page takes more than one step
+
+Say a page shows "Loading", then "Checking your saved profile", and then nothing. The test cannot tell the second message from a last word. It judges the page once it has been quiet for 150 ms, which is a guess, and a slow machine can take longer for a step.
+
+So say what the page should show in the end, in the `ready` of that response. The one above waits for `Your orders are not available.` It may take about `timeoutMs`, plus a short grace. If the message does not come, the report says so. It also checks the words of your message, which nothing else here does. The parts are judged after it as always, so a blank part is still found.
+
+## Read the report
+
+Each row is one bad response. Each column is one part of the page.
+
+| Mark                                       | Means                                                                                                                      |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| <Mark kind="up" label="up" />              | The part has content.                                                                                                      |
+| <Mark kind="down" label="gone" />          | It is gone, and `mayFall` allows it. Or it went with another part, and that one is in the findings.                        |
+| <Mark kind="broken" />                     | It is in the findings.                                                                                                     |
+| <Mark kind="unknown" label="not judged" /> | Not judged. The response did not reach the page, or the part had no content with the normal responses. A problem says why. |
+
+The findings say what is wrong with a part, and with which responses:
+
+- **`blank`** means the part is on the page with nothing to see in it. Show a message there.
+- **`gone`** means the part is not on the page, or is hidden, or has [`available={false}`](/docs/blast-radius#a-button-that-is-disabled-on-purpose). If a fallback stands in its place, list the part in `mayFall`. If nothing does, show a message, inside the mark.
+- **`half-alive`** means a part stayed although one it `requires` is gone.
+- **`empty`** means there is nothing left on the whole page. `mayFall` does not allow that.
+- **`escaped`** means an error got past every boundary, and the whole page went down with it.
+
+A row ends in one of four outcomes: `held`, `broken`, `escaped` or `unreached`. An `unreached` row proves nothing, and a problem above the table says why. Only a report with no problems, where every row is `held`, is `ok`.
+
+**A row that is `held` can have notes.** They do not make it fail, so a test that passes does not show them: the tests here print the report only when something is wrong. While you write a test, print it once with `console.log(formatBadResponses(report))`. Look twice at a note that you did not expect:
+
+- `nothing changed after the response`: the page looked the same to the end. That is right for a response that never comes, and for one that the page does not show, such as a failed tracking call. If the page should depend on it, something may have held the answer already.
+- `"dashboard" still as before the response`: that part still looks as it did when the response was served, and not as it normally does. It may say "Loading" for ever. Or a client is still trying again.
+- `"profile" there from the start, as if kept`: that part had to load on the normal page, and here had its normal content at once. If it shows data, a cache kept it. If only its code had to load, as with `React.lazy`, all is well.
+
+The [API reference](/docs/api#runbadresponsesapp-options) has the options and the shape of the report.
+
+## What it cannot do
+
+- **It does not see some content.** That is what you put in a portal, in a closed shadow root, or on the page with CSS alone, such as a background or an icon font. Give such an icon a `role="img"` and a label.
+- **It cannot be told that a part is rightly empty**, such as a badge with no messages. Mark something larger, such as the header around the badge. And if your page shows nothing on purpose when a list is empty, leave that response out: it is not a bad one.
+- **A skeleton without text looks blank.** Give it `aria-busy="true"`. A screen reader needs that too.
+- **Its marks are part of the page.** While it runs, an empty `<template>` stands before and after every part. Styles such as `:first-child` can then match something else. The other tests and your app never have them.
+- **It waits in real time.** With fake timers, let the time run by itself, as with `shouldAdvanceTime` in Vitest.
+
+### When it can say OK and be wrong
+
+- **`ready` came too soon.** If it does not wait, or waits for a word that was there from the start, a part that comes with the data may be missing from the report. See that every part of your page has a column.
+- **The words are wrong.** Any content passes: "Loading" for ever, or `Welcome back, undefined`. Give the response a [`ready`](#if-the-page-takes-more-than-one-step) that waits for the right words. Without it, only a part that never changed leaves [a note](#read-the-report). One that goes from "Loading" to "Still loading" leaves none.
+- **The page was not finished.** It showed something else first, such as "Checking your saved profile", and was judged there. The report has no note about that. Only a [`ready`](#if-the-page-takes-more-than-one-step) for that response finds it. A client that tries again later than `timeoutMs` is not finished either: turn retries off.
+- **A cache was full before the test began**, such as from another test in the same file. Then nothing had to load on the normal page either, and all there is to see is the note that nothing changed. [Print the report once](#read-the-report) to find it.
+- **`mayFall` allows too much.** Nobody looks whether a fallback really stands there, unless the whole page is empty. A `ready` that waits for the fallback does.
+- **Something is left.** A heading over an empty list is content. To test the list, mark the list alone. The same goes for a chart that keeps its axes.
+- **People cannot see it.** Something transparent, off the screen, covered or of no size counts as content, and so does a table cell when its `<col>` is collapsed. What `display: none` or `visibility: hidden` hides does not. But in jsdom, a class hides something only if the test loads its style sheet, and Vitest leaves style sheets empty unless you set `css: true`.
+
+### What changes by itself
+
+A clock, a carousel or a random tip makes it harder to see that a page has finished.
+
+- **Numbers do not count as a change.** A clock or a countdown does not hold it up. But the part never looks as it did the first time, so each row waits for `timeoutMs` and has a note. Set the time in your test, and both are gone.
+- **A random part** costs the same wait. Give it a fixed value in the test.
+- **Words that change all the time**, such as text that types itself, never settle. The report names the part as a problem. Hold it still in the test.
+- **A loading text that changes while it waits**, such as "Loading" and then "Still loading", looks like an answer. If that happens before the response arrives, the part is judged too early. Send the response as soon as you call `served`, and there is no time for it.
+
+## How a page is judged
+
+It mounts the page with its normal responses, waits for `ready`, then until the page settles, and looks at every part. Then, for each bad response, it calls your function, mounts the page afresh, waits, looks at every part again and unmounts the page. After each time, the first one included, it calls `reset`.
+
+The page has settled when nothing in it has changed for `quietMs`. With a bad response it also has to have finished:
+
+- **The response was served.** It waits for `served` for up to `timeoutMs`. If nobody calls it, the row is `unreached`.
+- **The page did something with it.** Something changed since. And no part still looks as it did when the response was served, and unlike with the normal ones: such a part may still be waiting. If one is left after `timeoutMs`, the page is judged as it is.
+
+If the response has a `ready`, it waits for that first. What `ready` finds does not replace the rest.
+
+So a response that changes nothing costs `timeoutMs`, one second unless you change it. Vitest stops a test after five. With many such rows, give the test more time.
+
+These are the rules:
+
+- **Content** is text that is not only white space, or an image, a drawing, a canvas, a video, a frame, a button or a field. An `<img>` needs a `src` or an `alt`. A drawing is what is drawn in an `<svg>`: one with only a title, definitions or empty groups in it is blank. Whatever is `hidden` or has `display: none` is not content, nor is anything in it. The same goes for `visibility: hidden` or `collapse`, but there a child that is `visible` again is content.
+- **Loading** is an element with `aria-busy="true"`, or a progress bar that does not say how far it is, unless it is hidden in one of these ways. With a bad response that is enough. With the normal ones it is not.
+- **A part is judged** if it had content with the normal responses, was available and was not hidden. Any other is a problem.
+- **A part may be gone** when `mayFall` lists it for this response. From there, so may one that sat inside it or requires it. None may ever be blank.
+- **A loss is reported once**, at its source. If a part went because the one around it is blank or gone, only that one is reported. If two need each other, both are.
+- **`half-alive`** is a part that has content although one it requires is gone.
+- **`<Chaos>` does nothing here.** No part is made to crash.
+
+### When the test itself went wrong
+
+These are listed as problems, and a report with a problem is never `ok`:
+
+- `ready` failed, or the page crashed with its normal responses. Then no bad response is tried.
+- The page has no parts, two parts have the same `id`, or a part requires one that is not there.
+- A part was blank, loading, hidden or not available with the normal responses. If an animation shows it a moment later, wait for that in `ready`. Some charts draw nothing in jsdom until you give them a size. Some test runners replace an icon with an empty `<svg>`: if that is all there is in a part, mark something larger.
+- A bad response was never served, or its function failed. That row is `unreached`.
+- It was served, but the page had its normal content from the start and never changed, although it had to load that the first time. That row is `unreached` too. If a cache kept the data, pass a function. If a part only had to load its code, as with `React.lazy`, load that before the test. If the page is right to keep what it had, say so in the `ready` of that response.
+- The `ready` of a response failed.
+- A response was served in the turn of another one. The `reset` is missing or does not reach it.
+- `reset` failed. The sweep goes on.
+- `mayFall` names something that is not a part of the normal page.
+- The page was still changing after `timeoutMs`.

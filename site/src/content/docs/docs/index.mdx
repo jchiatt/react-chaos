@@ -13,6 +13,8 @@ In a project with React, install it with what the test below needs:
 npm install --save-dev react-chaos react-error-boundary vitest jsdom @testing-library/react
 ```
 
+If your app itself imports `<Chaos>` or `<SteadyState>`, and the place that builds or runs it leaves out dev dependencies, install react-chaos as a normal dependency: `npm install --save-prod react-chaos`.
+
 Copy this test and run it with `npx vitest run`:
 
 <Sample file="start/page.test.tsx" title="page.test.tsx" />
@@ -43,7 +45,8 @@ All three take [the same options](/docs/api#options) and do nothing until chaos 
 
 - **See it in your running app.** [Turn chaos on](/docs/turning-chaos-on) from a link, for one visit, and let anyone replay the failure you found.
 - **Decide where boundaries belong.** [Where boundaries should go](/docs/error-boundaries) has the question to ask. The [blast radius](/docs/blast-radius) checks the answer for every part of a page.
+- **Give the page bad data.** [Bad responses](/docs/bad-responses) finds the parts that go blank when a field is `null` or a request fails.
 - **Check a component library.** The [Disaster Gallery](/docs/disaster-gallery) finds the layouts that real content breaks.
 - **Check a form.** [Form fuzz](/docs/form-fuzz) finds where it disagrees with its schema.
 
-The last three need React Chaos 2.1 or later. `npm ls react-chaos` shows what you have.
+Bad responses needs React Chaos 2.3 or later. The blast radius, the gallery and form fuzz need 2.1. `npm ls react-chaos` shows what you have.

@@ -26,8 +26,10 @@ export interface SteadyStateProps {
 }
 
 /**
- * Marks a region whose survival a blast-radius sweep measures. It renders its
- * children and nothing else; outside a sweep it does nothing at all. The
+ * Marks a region whose survival a blast-radius sweep measures, and whose
+ * content a sweep of bad responses looks for. It renders its children and
+ * nothing else, but for an empty `<template>` before and after them during a
+ * sweep of bad responses; outside a sweep it does nothing at all. The
  * region is up while it is mounted, committed and available, so a boundary that
  * swaps it for a fallback takes it down, and so does the app with
  * `available={false}`.

@@ -50,7 +50,7 @@ A probability outside 0 to 1, or `NaN`, throws a `RangeError`.
 
 ### `<SteadyState>`
 
-Marks a part of the page whose survival a [blast radius](/docs/blast-radius) measures. At any other time it renders its children and nothing else.
+Marks a part of the page whose survival a [blast radius](/docs/blast-radius) measures, and whose content [bad responses](/docs/bad-responses) must not take. At any other time it renders its children and nothing else.
 
 | Prop        | Meaning                                                                                                                                                                                                                                                                                                                           |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,6 +120,29 @@ The report is the same, with two additions. A violation may also be `stuck`. And
 ### `formatBlastRadius(report)`
 
 The report of either as text, for a test's message or a log.
+
+### `runBadResponses(app, options)`
+
+Gives `app` one bad response at a time, and resolves to a report of the parts that went blank or vanished. `app` is an element, or a function that makes a new one for each mount. [The guide](/docs/bad-responses) starts with a test. Needs react-chaos 2.3 or newer.
+
+| Option                  | Meaning                                                                                                                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mount`                 | Required. The same as for `runBlastRadius`.                                                                                                                                                                                                           |
+| `ready`                 | Required. Resolves once the page shows its normal data, such as `() => screen.findByText('Ada')`. It is called once, before any bad response.                                                                                                         |
+| `responses`             | Required. The bad responses by name. Each is a function that sets one up before the page is mounted, and may be async. It is given `served`, to call where the response is sent. Or it is `{ serve, mayFall, ready }`, with that function as `serve`. |
+| `mayFall` of a response | The parts that a fallback rightly replaces, by `id`.                                                                                                                                                                                                  |
+| `ready` of a response   | Resolves once the page shows what it should show with this response. It may take about `timeoutMs`, plus a short grace. If it fails, that is a problem. Every part is judged after it as usual.                                                       |
+| `reset`                 | Puts the normal responses back, and clears a cache outside the app. It runs each time the page has been unmounted, and may be async.                                                                                                                  |
+| `quietMs`               | How long nothing may change before the page counts as settled. Default 150.                                                                                                                                                                           |
+| `timeoutMs`             | The longest wait for a response to be served, and the longest one for the page to finish after it. Default 1000.                                                                                                                                      |
+
+The report is plain data:
+
+<Sample file="api/bad-responses.ts" region="report" />
+
+### `formatBadResponses(report)`
+
+That report as text.
 
 ## `react-chaos/gallery`
 

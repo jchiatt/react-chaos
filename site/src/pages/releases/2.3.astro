@@ -1,0 +1,91 @@
+---
+import Install from '../../components/Install.astro';
+import Output from '../../components/Output.astro';
+import PageCode from '../../components/PageCode.astro';
+import Release from '../../layouts/Release.astro';
+---
+
+<Release
+  release="2.3.0"
+  title="React Chaos 2.3 finds the part that goes blank"
+  description="A page can be blank with no error logged. Give it one bad response at a time, in a test, and see which part shows nothing."
+  heading="2.3 finds the part that goes blank"
+>
+  <Fragment slot="lead">
+    Sometimes people look at an empty page, and your logs show no error. React Chaos tests how a
+    React page copes when something goes wrong, and 2.3 finds the part that shows nothing.
+  </Fragment>
+
+  <h2>How a page is blank with no error</h2>
+  <div class="prose">
+    <p>
+      This dashboard gets a profile from the server. One day the profile is <code>null</code>:
+    </p>
+  </div>
+  <PageCode file="bad-responses/dashboard.test.tsx" region="dashboard" />
+  <div class="prose">
+    <p>
+      So the component returns <code>null</code>, and React shows nothing, as it was told. Nothing
+      threw. An error boundary shows its fallback only when something throws, so it stays out of it,
+      and there is no error to log.
+    </p>
+  </div>
+
+  <h2>A test that finds it</h2>
+  <div class="prose">
+    <p>
+      First mark the part that has to stay, with <code>SteadyState</code>. In your app it changes
+      nothing.
+    </p>
+  </div>
+  <PageCode file="bad-responses/dashboard.test.tsx" region="page" />
+  <div class="prose">
+    <p>
+      Then <code>runBadResponses</code>, from <code>react-chaos/experiment</code>, mounts the page with its normal data, and once more for each bad
+      response you name. Every marked part must still be there, with something to see in it:
+    </p>
+  </div>
+  <PageCode file="bad-responses/dashboard.test.tsx" region="test" />
+  <div class="prose">
+    <p>
+      <code>server</code> is <a href="https://mswjs.io">Mock Service Worker</a> here, and any stub of your
+      own works too. <code>served</code> tells the test that the page really asked for the bad response.
+      If it never did, the test does not pass. This one fails, and prints:
+    </p>
+  </div>
+  <Output file="samples/dashboard.txt" label="Bad responses of the dashboard" />
+
+  <h2>One line mends it</h2>
+  <div class="prose">
+    <p>In place of <code>return null</code>, say what is wrong:</p>
+  </div>
+  <PageCode file="bad-responses/dashboard-fixed.test.tsx" region="mend" />
+  <div class="prose">
+    <p>
+      Now the test passes. A message is all it asks for.
+    </p>
+    <p>
+      <a href="/docs/bad-responses">The guide</a> has the whole test to copy. It also tries a missing field,
+      a request that fails and one that never gets an answer. It shows what to do when an error boundary
+      rightly replaces a part, and says <a href="/docs/bad-responses#when-it-can-say-ok-and-be-wrong"
+        >when a report can be OK and be wrong</a
+      >.
+    </p>
+  </div>
+
+  <h2>How to upgrade</h2>
+  <Install command="npm install react-chaos@latest" />
+  <div class="prose">
+    <p>
+      It stays a dev dependency if it is one. Nothing in your code has to change: what came with 2.1 and 2.2 works and reports as before. <a
+        href="/releases#v2.3.0">The release notes</a
+      > have the rest.
+    </p>
+    <p>
+      New to React Chaos? <a href="/docs">Getting started</a> has the install and a first test.
+    </p>
+    <p>
+      Found something? <a href="https://github.com/jchiatt/react-chaos/issues">Open an issue</a>.
+    </p>
+  </div>
+</Release>

@@ -33,7 +33,7 @@ const buttons = [
     <Experiment client:load>
       <div slot="install" class="front-install">
         <Install />
-        <p><a href="/docs">Get started</a> <a href="/releases/2.2">What’s new in 2.2</a></p>
+        <p><a href="/docs">Get started</a> <a href="/releases/2.3">What’s new in 2.3</a></p>
       </div>
       <div slot="report" class="front-report">
         <h2>Now break every part</h2>
@@ -66,6 +66,27 @@ const buttons = [
       themes={{ light: 'github-light-default', dark: 'github-dark-default' }}
       defaultColor={false}
     />
+  </section>
+
+  <section class="band band-responses">
+    <div class="band-says">
+      <h2>What if the profile is null?</h2>
+      <p>
+        Then this dashboard shows nothing at all. Nothing threw, so no boundary helped and no error
+        was logged. <a href="/docs/bad-responses">Bad responses</a> gives your page one such answer at a
+        time, in a test, and finds the part that goes blank.
+      </p>
+      <p><a href="/releases/2.3">See the test, and the line that mends it</a></p>
+    </div>
+    <Code
+      code={sample('bad-responses/dashboard.test.tsx', 'dashboard')}
+      lang="tsx"
+      themes={{ light: 'github-light-default', dark: 'github-dark-default' }}
+      defaultColor={false}
+    />
+    <div class="band-wide">
+      <Output file="samples/dashboard.txt" label="What the test says about the dashboard" />
+    </div>
   </section>
 
   <section class="band band-gallery">
@@ -129,6 +150,10 @@ const buttons = [
       <li>
         <a href="/docs/error-boundaries">I don’t know where my boundaries should go</a>
         <span>What to put inside one, and how to check it.</span>
+      </li>
+      <li>
+        <a href="/docs/bad-responses">My page went blank and nothing was logged</a>
+        <span>A test that gives it bad data, one response at a time.</span>
       </li>
       <li>
         <a href="/docs/disaster-gallery">I keep a component library</a>
