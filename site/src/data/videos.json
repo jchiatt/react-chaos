@@ -1,5 +1,15 @@
 [
   {
+    "release": "2.3.0",
+    "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.3.0/react-chaos-2-3.mp4",
+    "file": "react-chaos-2-3.mp4",
+    "bytes": 12831964,
+    "sha256": "ede9c5f25607b35a4c7a585d31ce794ab78acabb56baa7f47462ee06c25320c8",
+    "caption": "A dashboard that stays empty",
+    "length": "1:35",
+    "spokenLength": "a minute and a half"
+  },
+  {
     "release": "2.2.0",
     "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.2.0/react-chaos-2-2.mp4",
     "file": "react-chaos-2-2.mp4",

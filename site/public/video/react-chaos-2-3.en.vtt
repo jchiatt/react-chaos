@@ -1,0 +1,96 @@
+WEBVTT
+
+00:00:01.600 --> 00:00:04.692
+Someone signs in, and the
+dashboard is empty.
+
+00:00:04.812 --> 00:00:07.082
+No message, and nothing to press.
+
+00:00:07.354 --> 00:00:10.000
+You open the error log. It is empty too.
+
+00:00:10.817 --> 00:00:14.681
+Here is why. The server sent a
+profile that was null.
+
+00:00:14.701 --> 00:00:19.663
+So this component returned null, and React
+showed nothing, as it was told.
+
+00:00:19.683 --> 00:00:23.343
+Nothing threw an error, so there is
+nothing to log, and nothing for
+
+00:00:23.363 --> 00:00:24.527
+an error boundary to catch.
+
+00:00:25.700 --> 00:00:30.750
+React Chaos is a library that tests how a React
+page copes when something goes wrong.
+
+00:00:31.212 --> 00:00:35.354
+This dashboard is marked as a part that
+has to stay, with SteadyState.
+
+00:00:35.374 --> 00:00:39.400
+In an ordinary test, runBadResponses
+mounts the page with its normal
+
+00:00:39.420 --> 00:00:41.790
+data, and once more with the bad response.
+
+00:00:42.850 --> 00:00:46.430
+The part you marked must still be
+there, with something in it.
+
+00:00:46.450 --> 00:00:50.004
+The dashboard is still on the page, but
+there is nothing to see.
+
+00:00:50.024 --> 00:00:52.202
+The report names it, and calls it blank.
+
+00:00:52.520 --> 00:00:53.670
+The test fails.
+
+00:00:54.817 --> 00:00:59.517
+The fix is one line. In place of
+null, return a message.
+
+00:00:59.537 --> 00:01:01.157
+Now the same test passes.
+
+00:01:01.747 --> 00:01:05.817
+A message is enough. The test sees that
+something is there, and not
+
+00:01:05.837 --> 00:01:06.857
+that the words are right.
+
+00:01:07.733 --> 00:01:09.283
+You name the bad responses.
+
+00:01:09.893 --> 00:01:12.777
+A field that is null. One that is missing.
+
+00:01:12.893 --> 00:01:16.735
+A request that fails. One that
+never gets an answer:
+
+00:01:16.911 --> 00:01:19.131
+there, Loading is enough.
+
+00:01:19.151 --> 00:01:22.793
+And if the page never asks for one, the
+test does not pass, because
+
+00:01:22.813 --> 00:01:24.043
+that proves nothing.
+
+00:01:24.650 --> 00:01:27.462
+Install React Chaos from npm.
+
+00:01:27.590 --> 00:01:32.212
+The guide, with a test you can copy,
+is at reactchaos.dev.

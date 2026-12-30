@@ -1,0 +1,24 @@
+React Chaos 2.3: transcript
+
+One narrator (a synthetic voice). The times are where each scene starts.
+
+0:00  An empty dashboard, an empty error log
+Someone signs in, and the dashboard is empty. No message, and nothing to press. You open the error log. It is empty too.
+
+0:10  Why: null, and nothing threw
+Here is why. The server sent a profile that was null. So this component returned null, and React showed nothing, as it was told. Nothing threw an error, so there is nothing to log, and nothing for an error boundary to catch.
+
+0:25  runBadResponses, in an ordinary test
+React Chaos is a library that tests how a React page copes when something goes wrong. This dashboard is marked as a part that has to stay, with SteadyState. In an ordinary test, runBadResponses mounts the page with its normal data, and once more with the bad response.
+
+0:42  The report: dashboard (blank)
+The part you marked must still be there, with something in it. The dashboard is still on the page, but there is nothing to see. The report names it, and calls it blank. The test fails.
+
+0:54  The one-line fix
+The fix is one line. In place of null, return a message. Now the same test passes. A message is enough. The test sees that something is there, and not that the words are right.
+
+1:07  You name the bad responses
+You name the bad responses. A field that is null. One that is missing. A request that fails. One that never gets an answer: there, Loading is enough. And if the page never asks for one, the test does not pass, because that proves nothing.
+
+1:24  Install it
+Install React Chaos from npm. The guide, with a test you can copy, is at reactchaos.dev.
