@@ -156,7 +156,7 @@ export interface RecoveryReport extends Omit<
 }
 
 /** Renders nothing once an error escapes every boundary in the app, and records it. */
-class ExperimentRoot extends Component<
+export class ExperimentRoot extends Component<
   { recorder: Recorder; children?: ReactNode },
   { failed: boolean }
 > {
@@ -453,7 +453,7 @@ export function holdsUnjudged(row: SweepRow, problems: string[]): boolean {
 }
 
 /** Region ids must be unique on screen, so each loss has one name. */
-function checkUnique(
+export function checkUnique(
   regions: LiveRegion[],
   problems: { push(problem: string): void },
 ): void {
@@ -670,7 +670,7 @@ function judge(
 }
 
 /** The distinct ids of `nodes`, each after the sites and regions it sits inside, siblings in tree order. */
-function idsInTreeOrder(
+export function idsInTreeOrder(
   nodes: Array<{ id: string; scope: Scope }>,
   kind: 'site' | 'region',
   recorder: Recorder,
@@ -727,14 +727,14 @@ async function waitForQuiet(
   }
 }
 
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
   return error instanceof Error
     ? `${error.name}: ${error.message}`
     : String(error);
 }
 
 /** The error in one line: Testing Library prints the whole page after the first. */
-function firstLine(error: unknown): string {
+export function firstLine(error: unknown): string {
   const text =
     error instanceof Error
       ? `${error.name}: ${error.message.trim()}`

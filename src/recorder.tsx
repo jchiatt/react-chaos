@@ -2,13 +2,16 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactElement,
   type ReactNode,
 } from 'react';
 import { ChaosContext, ChaosError, type Sweep } from './context';
+import type { Marks } from './screen';
 
 /** One enclosing chaos site or steady region, outermost first. */
 export interface ScopeEntry {
@@ -31,6 +34,8 @@ export interface LiveRegion {
   available: boolean;
   /** One per mounted region, kept while its scope, `requires` or `available` change. */
   token: object;
+  /** What stands before and after its children, when the recorder asks for marks. */
+  marks: Marks | undefined;
 }
 
 /** The sites and regions around a component during a sweep. */
@@ -70,6 +75,13 @@ export class Recorder implements Sweep {
   readonly Region = Region;
   private readonly threw = new WeakSet<object>();
   private readonly listeners = new Set<() => void>();
+
+  /**
+   * With `marked`, each region puts an empty `<template>` before and after its
+   * children, so that what it shows can be read. Otherwise it adds nothing to
+   * the page.
+   */
+  constructor(readonly marked = false) {}
 
   /**
    * Fails `fault` from now on, so the sites on screen with its id re-render
@@ -128,8 +140,9 @@ export class Recorder implements Sweep {
     requires: readonly string[],
     available: boolean,
     token: object,
+    marks?: Marks,
   ): () => void {
-    const region = { id, scope, requires, available, token };
+    const region = { id, scope, requires, available, token, marks };
     this.regions.set(token, region);
     this.saw('region', id);
     return () => {
@@ -223,9 +236,14 @@ function Region({
   const [token] = useState(() => ({}));
   const requiresKey = (requires ?? []).join('\u0000');
   const usable = available ?? true;
+  const start = useRef<HTMLTemplateElement>(null);
+  const end = useRef<HTMLTemplateElement>(null);
   // Registers what is committed now: a new scope, `requires` or `available`
-  // replaces the old registration, and unmounting removes it.
-  useEffect(
+  // replaces the old registration, and unmounting removes it. A marked region
+  // does so before any effect runs, since an effect may ask for a response
+  // that is served at once, and the page is read at that very moment.
+  const useCommit = recorder.marked ? useLayoutEffect : useEffect;
+  useCommit(
     () =>
       recorder.region(
         id,
@@ -233,10 +251,24 @@ function Region({
         requiresKey ? requiresKey.split('\u0000') : [],
         usable,
         token,
+        start.current && end.current
+          ? { start: start.current, end: end.current }
+          : undefined,
       ),
     [recorder, id, scope, requiresKey, usable, token],
   );
-  return <Inside scope={scope} kind="region" id={id} children={children} />;
+  const inside = (
+    <Inside scope={scope} kind="region" id={id} children={children} />
+  );
+  return recorder.marked ? (
+    <>
+      <template ref={start} />
+      {inside}
+      <template ref={end} />
+    </>
+  ) : (
+    inside
+  );
 }
 
 /** Tells the sites and regions in `children` that they sit inside `kind` `id`. */

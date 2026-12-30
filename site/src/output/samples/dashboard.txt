@@ -1,0 +1,10 @@
+Bad responses: 0 of 1 held, 1 broken, 0 escaped, 0 unreached. NOT OK
+
+response \ region  dashboard
+profile is null    ✗          ✗ broken
+
+● has content   ○ gone, allowed or with another part   ✗ broken   · not judged
+
+Findings:
+  ✗ dashboard (blank), when: profile is null
+    "dashboard" is on the page with nothing to see in it. Say there what is wrong. If it is a skeleton that waits, give it aria-busy="true".

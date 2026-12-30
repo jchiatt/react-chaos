@@ -38,7 +38,9 @@ The samples of the guides are type-checked and run. Most of them fail on purpose
 
 ## The video of a release
 
-It is a file of the GitHub release, not of the repository. To add one, called `NAME.mp4`:
+A new release first needs a page of its own in `src/pages/releases/`, and its line in `announced` in `src/data/releases.ts`. The page shows the video.
+
+The video is a file of the GitHub release, not of the repository. To add one, called `NAME.mp4`:
 
 1. Upload it to the GitHub release first. A page is made once, so a video that arrives later needs another build (in Vercel, Redeploy).
 2. Add an entry to `src/data/videos.json`: the release, the address, size and SHA-256 of the file, its caption, and its length in figures and in words.

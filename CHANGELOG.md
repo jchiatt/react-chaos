@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.3.0
+
+2.1 and 2.2 break parts of your page on purpose. But many pages fail without a crash: a field comes back `null`, a component returns `null`, and people look at nothing. 2.3 finds those.
+
+### Find the part that goes blank
+
+`runBadResponses` from `react-chaos/experiment` gives your page one bad response at a time, in an ordinary test. Every part you marked with `<SteadyState>` must still be there, with something in it. A message such as "Profile unavailable" is enough.
+
+```tsx
+const report = await runBadResponses(<Page />, {
+  mount: (element) => render(element),
+  ready: () => screen.findByText('Welcome back, Ada'),
+  responses: {
+    'profile is null': (served) =>
+      server.use(
+        http.get('/api/me', () => served(HttpResponse.json({ profile: null }))),
+      ),
+  },
+  reset: () => server.resetHandlers(),
+});
+expect(report.ok, formatBadResponses(report)).toBe(true);
+```
+
+You choose the responses: a field that is `null`, a field that is missing, a request that fails, one that never gets an answer. They can come from Mock Service Worker, as here, or from any stub of your own. React Chaos does not touch `fetch`.
+
+- **A part that a fallback rightly replaces** goes in `mayFall`, for that response only. It may be gone, and it may not be blank.
+- **A response your page never asked for does not pass.** `served` is the proof that it did. If a cache still had the good data, the report says so.
+
+[The guide](https://reactchaos.dev/docs/bad-responses) has a test you can copy, and says when a report can be `OK` and be wrong.
+
+### Upgrading
+
+`npm install react-chaos@latest`, which leaves it a dev dependency if it is one. Nothing in your code has to change: `runBlastRadius`, `runRecovery` and their reports are as they were in 2.2.
+
 ## 2.2.0
 
 2.1 tells you what a crash takes down with it. 2.2 also checks that it comes back.
