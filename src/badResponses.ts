@@ -110,8 +110,9 @@ export interface BadResponsesRow {
    * - `broken`: the response was served, and there are findings.
    * - `escaped`: an error got past every boundary in the app.
    * - `unreached`: the response was not served to this page, or the page never
-   *   used it, because something had kept the normal one. The row proves
-   *   nothing and never passes.
+   *   used it, because something had kept the normal one. Or the page did not
+   *   start afresh: a part began as an earlier bad response had left it. The
+   *   row proves nothing and never passes.
    */
   outcome: 'held' | 'broken' | 'escaped' | 'unreached';
   /**
@@ -162,6 +163,13 @@ export interface BadResponsesReport {
 /** How each region looks, by id, and the rest of the page, under ''. */
 type Looks = ReadonlyMap<string, string>;
 
+/** How the page of one bad response began and ended. */
+interface Visit {
+  response: string;
+  atFirst: Looks;
+  atLast: Looks;
+}
+
 /** What the sweep keeps of the page with its normal responses. */
 interface Normal {
   /** Those that had content, one of each id. Only these are judged. */
@@ -184,7 +192,7 @@ interface Normal {
  *
  * `app` is an element, or a function that makes a new one for each mount. Use
  * the function when the app has a cache, such as a query client, so that none
- * carries the normal data into the next mount.
+ * carries what it kept into the next mount.
  *
  * The exact rules are at
  * https://reactchaos.dev/docs/bad-responses#how-a-page-is-judged.
@@ -275,6 +283,7 @@ export async function runBadResponses(
   }
 
   const rows: BadResponsesRow[] = [];
+  const visits: Visit[] = [];
   /** The response whose page is mounted, so that a stray one is noticed. */
   let turn: { name: string; page: Page } | undefined;
   for (const { name, serve, mayFall, ready } of normal ? responses : []) {
@@ -348,6 +357,16 @@ export async function runBadResponses(
           `"${name}" was served, but the page looked from the start as it does with its normal responses, and nothing changed. ${kept.filter(Boolean).length ? `"${kept.filter(Boolean).join('", "')}"` : 'It'} had to load the first time. Either a cache made outside the app kept the data: pass the app as a function that makes a new one, or clear it in reset. Or a part only had to load its code, as with React.lazy: load that before the sweep. If the page is right to look like this, say so in the ready of this response.`,
         );
       }
+      // A crash is worth telling even then.
+      const left = page.recorder.escapes.length
+        ? undefined
+        : page.leftBy(visits, known);
+      if (left) {
+        const parts = left.parts.filter(Boolean);
+        return unreached(
+          `"${name}" was served to a page that did not start afresh: ${parts.length ? `"${parts.join('", "')}"` : 'it'} looked from the start as "${left.response}" had left it, so a cache or a store outside the app kept that. Pass the app as a function that makes a new one, or clear it in reset. If a part only had to load its code, as with React.lazy, load that before the sweep.`,
+        );
+      }
       checkUnique(page.regions(), problems);
       const judged = judge(name, mayFall, known, page);
       return {
@@ -377,7 +396,15 @@ export async function runBadResponses(
         );
       } else {
         turn = { name, page };
-        row = await mount(page, visit);
+        row = await mount(page, async () => {
+          const row = await visit();
+          visits.push({
+            response: name,
+            atFirst: page.atFirst ?? new Map(),
+            atLast: page.looks(),
+          });
+          return row;
+        });
       }
     } finally {
       turn = undefined;
@@ -533,17 +560,11 @@ class Page {
     const then = this.servedLooks;
     if (!then) return [];
     const now = this.looks();
-    const moved = (id: string): boolean => {
-      if (id && !then.has(id) && !now.has(id)) {
-        const scope = regions.find((region) => region.id === id)?.scope ?? [];
-        const around = scope.filter(({ kind }) => kind === 'region');
-        return moved(around[around.length - 1]?.id ?? '');
-      }
-      return steady(then.get(id)) !== steady(now.get(id));
-    };
-    return ['', ...regions.map(({ id }) => id)].filter(
-      (id) => now.get(id) !== looks.get(id) && !moved(id),
-    );
+    return ['', ...regions.map(({ id }) => id)].filter((id) => {
+      if (now.get(id) === looks.get(id)) return false;
+      const place = placeOf(id, regions, then, now);
+      return steady(then.get(place)) === steady(now.get(place));
+    });
   }
 
   /**
@@ -560,6 +581,54 @@ class Page {
         now.get(id) === look
       );
     });
+  }
+
+  /**
+   * The earlier response that left something behind, with the parts that show
+   * it: each looked from the first commit as that response had made it look.
+   * A page that starts afresh looks at first as it did at first before. So
+   * what counts is a look that the earlier page came to, and did not start
+   * with. A part that never changed on the normal page is left out: it had
+   * nothing to keep. For a region that is absent both times, it is the look of
+   * what it would stand in.
+   */
+  leftBy(
+    earlier: readonly Visit[],
+    { regions, looks, atFirst }: Normal,
+  ): { response: string; parts: string[] } | undefined {
+    const first = this.atFirst;
+    if (!first) return undefined;
+    for (const visit of earlier) {
+      const parts = regions.flatMap(({ id }) => {
+        // It had nothing to load on the normal page, or its code had not come.
+        if (atFirst.get(id) === looks.get(id)) return [];
+        const place = placeOf(id, regions, first, visit.atLast);
+        const look = first.get(place);
+        const normal = looks.get(place);
+        const loading = atFirst.get(place);
+        if (look === loading || look === normal) return [];
+        const began = visit.atFirst.get(place);
+        const left = visit.atLast.get(place);
+        if (steady(look) !== steady(left)) return [];
+        if (steady(began) !== steady(left)) return [place];
+        // The normal data was kept too, so "3 things" only became "0 things".
+        // A clock beside it goes on: one number that stood still is enough.
+        const was = numbersIn(normal);
+        const then = numbersIn(began);
+        const now = numbersIn(look);
+        return steady(began) === steady(normal) &&
+          steady(loading) !== steady(normal) &&
+          numbersIn(left).some(
+            (n, i) => n === now[i] && n !== then[i] && then[i] === was[i],
+          )
+          ? [place]
+          : [];
+      });
+      if (parts.length) {
+        return { response: visit.response, parts: [...new Set(parts)] };
+      }
+    }
+    return undefined;
   }
 
   async waitForServed(timeoutMs: number): Promise<void> {
@@ -640,12 +709,30 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
 /** A look without its numbers, so that a clock or a counter is no change. */
 const steady = (look: string | undefined) => look?.replace(/\d+/g, '0');
 
+const numbersIn = (look: string | undefined) => look?.match(/\d+/g) ?? [];
+
 /** The first part that looks different, numbers apart, regions before the rest. */
 function differs(a: Looks, b: Looks): { id: string } | undefined {
   const ids = new Set([...a.keys(), ...b.keys()]);
   ids.delete('');
   const id = [...ids, ''].find((id) => steady(a.get(id)) !== steady(b.get(id)));
   return id === undefined ? undefined : { id };
+}
+
+/**
+ * Where to look for region `id`: at itself, or if it is absent both times, at
+ * the closest region around it that is not. '' is the page.
+ */
+function placeOf(
+  id: string,
+  regions: readonly LiveRegion[],
+  a: Looks,
+  b: Looks,
+): string {
+  if (!id || a.has(id) || b.has(id)) return id;
+  const scope = regions.find((region) => region.id === id)?.scope ?? [];
+  const around = scope.filter(({ kind }) => kind === 'region');
+  return placeOf(around[around.length - 1]?.id ?? '', regions, a, b);
 }
 
 const sameLooks = (a: Looks, b: Looks) =>

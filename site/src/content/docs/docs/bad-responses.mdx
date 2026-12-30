@@ -51,11 +51,49 @@ The responses here come from [Mock Service Worker](https://mswjs.io) (MSW). Any 
 
 ### If your app has a cache
 
-React Query, SWR, Apollo and others keep what they loaded. If the page is mounted again with the same cache, it shows the normal data, and the bad response tests nothing.
+React Query, SWR, Apollo and others keep what they loaded. A page that is mounted again with the same cache does not start afresh, and then the bad response tests nothing. The report says so when it can see it, and is not `ok`.
 
-Pass a function in place of the element, and make the client in it, as in `() => <App client={new QueryClient()} />`. Each mount then starts empty. If the cache cannot be made anew, clear it in `reset`.
+So pass a function in place of the element, as in `runBadResponses(app, { … })`, and make the client in it. It runs for each mount.
 
-Turn retries off in the test, such as with `retry: false`. A client that tries again for some seconds keeps its spinner up meanwhile, and the page is judged before it gives up.
+<details>
+<summary>React Query</summary>
+
+<Sample file="bad-responses/caches.test.tsx" region="react-query" />
+
+Without `retry: false` it tries a failed request again for some seconds. The page is judged before it gives up, with its spinner still there.
+
+If your app keeps its client in a file of its own, call `queryClient.clear()` in `reset`, and turn retries off with `queryClient.setDefaultOptions`.
+
+</details>
+
+<details>
+<summary>SWR</summary>
+
+<Sample file="bad-responses/caches.test.tsx" region="swr" />
+
+Do not clear its shared cache in `reset` instead: for two seconds SWR does not repeat a request, so the bad response is never asked for.
+
+</details>
+
+<details>
+<summary>Apollo Client</summary>
+
+<Sample file="bad-responses/caches.test.tsx" region="apollo" />
+
+If your app keeps its client in a file of its own, `await client.clearStore()` in `reset`.
+
+</details>
+
+<details>
+<summary>React Router, with loaders</summary>
+
+A router keeps what its loaders returned. Make one from the routes of your app:
+
+<Sample file="bad-responses/caches.test.tsx" region="react-router" />
+
+</details>
+
+These run in our own tests with React Query 5.109, SWR 2.5, Apollo Client 4.3 and React Router 8.5. With any other client, do the same: make it in the function, and turn its retries off.
 
 ### If a fallback takes over
 
@@ -118,6 +156,7 @@ The [API reference](/docs/api#runbadresponsesapp-options) has the options and th
 - **The words are wrong.** Any content passes: "Loading" for ever, or `Welcome back, undefined`. Give the response a [`ready`](#if-the-page-takes-more-than-one-step) that waits for the right words. Without it, only a part that never changed leaves [a note](#read-the-report). One that goes from "Loading" to "Still loading" leaves none.
 - **The page was not finished.** It showed something else first, such as "Checking your saved profile", and was judged there. The report has no note about that. Only a [`ready`](#if-the-page-takes-more-than-one-step) for that response finds it. A client that tries again later than `timeoutMs` is not finished either: turn retries off.
 - **A cache was full before the test began**, such as from another test in the same file. Then nothing had to load on the normal page either, and all there is to see is the note that nothing changed. [Print the report once](#read-the-report) to find it.
+- **A cache was read late.** The report finds what a cache kept by how a part looks at the very first. It misses a page that says "Loading" first and shows what was kept a moment later, in an effect. It also misses a part that looks the same while it loads as with its data, or as after the earlier response. [Make the cache anew](#if-your-app-has-a-cache) for each mount, and neither can happen.
 - **`mayFall` allows too much.** Nobody looks whether a fallback really stands there, unless the whole page is empty. A `ready` that waits for the fallback does.
 - **Something is left.** A heading over an empty list is content. To test the list, mark the list alone. The same goes for a chart that keeps its axes.
 - **People cannot see it.** Something transparent, off the screen, covered or of no size counts as content, and so does a table cell when its `<col>` is collapsed. What `display: none` or `visibility: hidden` hides does not. But in jsdom, a class hides something only if the test loads its style sheet, and Vitest leaves style sheets empty unless you set `css: true`.
@@ -128,6 +167,7 @@ A clock, a carousel or a random tip makes it harder to see that a page has finis
 
 - **Numbers do not count as a change.** A clock or a countdown does not hold it up. But the part never looks as it did the first time, so each row waits for `timeoutMs` and has a note. Set the time in your test, and both are gone.
 - **A random part** costs the same wait. Give it a fixed value in the test.
+- **A carousel that goes on where it stopped**, with the page mounted anew, looks like something that a cache kept. The report says so, and the row is `unreached`. Let it start from the beginning, or hold it still.
 - **Words that change all the time**, such as text that types itself, never settle. The report names the part as a problem. Hold it still in the test.
 - **A loading text that changes while it waits**, such as "Loading" and then "Still loading", looks like an answer. If that happens before the response arrives, the part is judged too early. Send the response as soon as you call `served`, and there is no time for it.
 
@@ -163,6 +203,7 @@ These are listed as problems, and a report with a problem is never `ok`:
 - A part was blank, loading, hidden or not available with the normal responses. If an animation shows it a moment later, wait for that in `ready`. Some charts draw nothing in jsdom until you give them a size. Some test runners replace an icon with an empty `<svg>`: if that is all there is in a part, mark something larger.
 - A bad response was never served, or its function failed. That row is `unreached`.
 - It was served, but the page had its normal content from the start and never changed, although it had to load that the first time. That row is `unreached` too. If a cache kept the data, pass a function. If a part only had to load its code, as with `React.lazy`, load that before the test. If the page is right to keep what it had, say so in the `ready` of that response.
+- It was served, but a part looked from the start as an earlier bad response had left it, and not as on the normal page. And that part had to load on the normal page. The row is `unreached`, whatever the page did next. The problem names the part and the earlier response. A cache or a store outside the app kept something: [make it anew](#if-your-app-has-a-cache), or clear it in `reset`. If a part only had to load its code, load that before the test. A crash that escapes every boundary is still reported as `escaped`.
 - The `ready` of a response failed.
 - A response was served in the turn of another one. The `reset` is missing or does not reach it.
 - `reset` failed. The sweep goes on.

@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.3.1
+
+`runBadResponses` could say `OK` when it should not. It mounts your page once for each bad response. If a cache outside the page kept what one response left, the page did not start afresh for the next one. So a page that shows nothing while it loads could pass.
+
+### Who is affected
+
+A test where one client serves the whole sweep, such as a React Query client at the top of the file. If your test makes a new one for each mount, or clears it in `reset`, its reports were right.
+
+The report now says so and is not `ok`. The row is `unreached`, and the problem names the earlier response and the part:
+
+> "no answer" was served to a page that did not start afresh: "dashboard" looked from the start as "profile is null" had left it, so a cache or a store outside the app kept that. Pass the app as a function that makes a new one, or clear it in reset.
+
+**A test that passed before may fail now.** That is right: the row had not tested your page. To mend it, make the client in a function, and pass that in place of the element:
+
+```tsx
+const app = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return (
+    <QueryClientProvider client={client}>
+      <Page />
+    </QueryClientProvider>
+  );
+};
+const report = await runBadResponses(app, options);
+```
+
+[The guide](https://reactchaos.dev/docs/bad-responses#if-your-app-has-a-cache) now has these lines for React Query, SWR, Apollo Client and React Router. Each is run in our own tests.
+
+Two other things can look like a cache, though rarely. A spinner that `React.lazy` loads may first arrive during a bad response: load it before the test. And messages in a store of their own, such as toasts, may still be there on the next mount: clear them in `reset`.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change, unless a test fails as above.
+
 ## 2.3.0
 
 2.1 and 2.2 break parts of your page on purpose. But many pages fail without a crash: a field comes back `null`, a component returns `null`, and people look at nothing. 2.3 finds those.
