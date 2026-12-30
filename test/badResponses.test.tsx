@@ -952,6 +952,369 @@ describe('proof that the response was served', () => {
   });
 });
 
+describe('what an earlier bad response left', () => {
+  /** What a client made outside the app keeps: an answer, or that it failed. */
+  type Cache = Map<string, Answer<Profile>>;
+  /** Shows what is kept, and asks again behind it, as React Query does. */
+  function useKept(cache: Cache): Answer<Profile> {
+    const [, setCount] = useState(0);
+    useEffect(() => {
+      const keep = (answer: Answer<Profile>) => {
+        cache.set('/me', answer);
+        setCount((n) => n + 1);
+      };
+      api.get('/me').then(
+        (data) => keep({ data: data as Profile, loading: false }),
+        // A failure does not push out what was there.
+        () => keep({ error: true, loading: false, ...cache.get('/me') }),
+      );
+    }, [cache]);
+    return cache.get('/me') ?? { loading: true };
+  }
+  function Me({
+    cache,
+    show,
+  }: {
+    cache: Cache;
+    show: (answer: Answer<Profile>) => ReactNode;
+  }) {
+    return <>{show(useKept(cache))}</>;
+  }
+  /** Nothing at all while it loads, which is the mistake. The rest is right. */
+  const late = ({ data, loading }: Answer<Profile>) => (
+    <SteadyState id="dashboard">
+      {loading ? null : data?.name ? <p>{data.name}</p> : <p>No profile</p>}
+    </SteadyState>
+  );
+  const kiln = <h1>Kiln</h1>;
+  const quick = { timeoutMs: 300 };
+  const left = (now: string, before: string, part = '"dashboard"') =>
+    `"${now}" was served to a page that did not start afresh: ${part} looked from the start as "${before}" had left it, so a cache or a store outside the app kept that. Pass the app as a function that makes a new one, or clear it in reset. If a part only had to load its code, as with React.lazy, load that before the sweep.`;
+
+  test('one cache for the whole sweep is not OK, and the report says which response left what', async () => {
+    const responses = {
+      'profile is null': sends(null),
+      'profile never comes': never(),
+    };
+    const cache: Cache = new Map();
+    const shared = await sweep(
+      <Me cache={cache} show={late} />,
+      responses,
+      quick,
+    );
+    expect(shared.ok).toBe(false);
+    expect(shared.rows[1]).toEqual({
+      response: 'profile never comes',
+      outcome: 'unreached',
+      regions: {},
+      changed: false,
+      unchanged: [],
+      kept: [],
+      findings: [],
+    });
+    expect(`\n${formatBadResponses(shared)}\n`).toBe(`
+Bad responses: 1 of 2 held, 0 broken, 0 escaped, 1 unreached. NOT OK
+! ${left('profile never comes', 'profile is null')}
+
+response \\ region    dashboard
+profile is null      ●          ✓ held
+profile never comes  ·          ? unreached, proves nothing
+
+● has content   ○ gone, allowed or with another part   ✗ broken   · not judged
+`);
+
+    // The two ways out that it names both find the mistake.
+    const fresh = await sweep(
+      () => <Me cache={new Map()} show={late} />,
+      responses,
+      quick,
+    );
+    const cleared = await sweep(<Me cache={cache} show={late} />, responses, {
+      ...quick,
+      reset: () => {
+        api.reset();
+        cache.clear();
+      },
+    });
+    cache.clear();
+    for (const report of [fresh, cleared]) {
+      expect(report.problems).toEqual([]);
+      expect(kinds(report)).toContainEqual([
+        'profile never comes',
+        'dashboard',
+        'blank',
+      ]);
+    }
+  });
+
+  test('it is seen in every later row, and neither its ready nor a finding changes that', async () => {
+    const show = (answer: Answer<Profile>) =>
+      answer.data?.name === null ? (
+        <SteadyState id="dashboard" />
+      ) : (
+        late(answer)
+      );
+    const report = await sweep(
+      <Me cache={new Map()} show={show} />,
+      {
+        'profile is null': sends(null),
+        'profile fails': fails(),
+        'profile never comes': {
+          serve: never(),
+          ready: () => screen.findByText('No profile'),
+        },
+        'name is null': sends({ name: null }),
+      },
+      quick,
+    );
+    expect(outcomes(report)).toEqual([
+      'held',
+      'unreached',
+      'unreached',
+      'unreached',
+    ]);
+    expect(report.problems).toEqual([
+      left('profile fails', 'profile is null'),
+      left('profile never comes', 'profile is null'),
+      left('name is null', 'profile is null'),
+    ]);
+  });
+
+  test('a crash that nothing caught is still told', async () => {
+    const report = await sweep(
+      <Me
+        cache={new Map()}
+        show={(answer) => {
+          if (answer.data && !answer.data.name) throw new Error('no name');
+          return late(answer);
+        }}
+      />,
+      { 'profile is null': sends(null), 'name is missing': sends({}) },
+      quick,
+    );
+    expect(outcomes(report)).toEqual(['held', 'escaped']);
+  });
+
+  test('only the part that shows it is named', async () => {
+    function Orders() {
+      const { data } = useGet<string[]>('/orders');
+      return <SteadyState id="orders">{data?.join() ?? 'Loading'}</SteadyState>;
+    }
+    const report = await sweep(
+      <SteadyState id="shop">
+        {kiln}
+        <Me cache={new Map()} show={late} />
+        <Orders />
+      </SteadyState>,
+      {
+        'profile is null': sends(null),
+        'orders are empty': sends([], '/orders'),
+      },
+      { ...quick, ready: () => ada().then(() => screen.findByText(/Lamp/)) },
+    );
+    expect(report.problems).toEqual([
+      left('orders are empty', 'profile is null'),
+    ]);
+  });
+
+  test('a part that is not there yet: what is around it shows it', async () => {
+    const show = ({ data, loading }: Answer<Profile>) =>
+      loading ? null : data?.name ? (
+        <SteadyState id="dashboard">{data.name}</SteadyState>
+      ) : (
+        <p>No profile</p>
+      );
+    const mayFall = ['dashboard'];
+    const responses = {
+      'profile is null': { serve: sends(null), mayFall },
+      'profile never comes': { serve: never(), mayFall },
+    };
+    const shared = await sweep(
+      <Me cache={new Map()} show={show} />,
+      responses,
+      quick,
+    );
+    expect(shared.problems).toEqual([
+      left('profile never comes', 'profile is null', 'it'),
+    ]);
+
+    const fresh = await sweep(
+      () => <Me cache={new Map()} show={show} />,
+      responses,
+      quick,
+    );
+    expect(fresh.problems).toEqual([]);
+    expect(kinds(fresh)).toEqual([['profile never comes', null, 'empty']]);
+  });
+
+  test('a number that is not the normal one tells it, and a clock does not hide it', async () => {
+    const cart = ({ data, loading }: Answer<Profile>) => (
+      <SteadyState id="cart">
+        {loading ? null : `${data?.name ? 3 : 0} things`}
+      </SteadyState>
+    );
+    let time = 0;
+    const cartAndClock = ({ data, loading }: Answer<Profile>) => (
+      <SteadyState id="cart">
+        {loading ? null : `${data?.name ? 3 : 0} things at ${++time}`}
+      </SteadyState>
+    );
+    const clock = (answer: Answer<Profile>) => (
+      <SteadyState id="dashboard">
+        {answer.loading ? null : (answer.data?.name ?? 'No profile')} {++time}
+      </SteadyState>
+    );
+    const responses = { 'profile is null': sends(null), fails: fails() };
+    const counted = await sweep(
+      <Me cache={new Map()} show={cart} />,
+      responses,
+      { ...quick, ready: () => screen.findByText('3 things') },
+    );
+    expect(counted.problems).toEqual([
+      left('fails', 'profile is null', '"cart"'),
+    ]);
+    const beside = await sweep(
+      <Me cache={new Map()} show={cartAndClock} />,
+      responses,
+      { ...quick, ready: () => screen.findByText(/3 things/) },
+    );
+    expect(beside.problems).toEqual([
+      left('fails', 'profile is null', '"cart"'),
+    ]);
+    const ticking = await sweep(
+      <Me cache={new Map()} show={clock} />,
+      responses,
+      quick,
+    );
+    expect(ticking.problems).toEqual([left('fails', 'profile is null')]);
+  });
+
+  describe('no false alarm for a page that starts afresh', () => {
+    const bad = {
+      'profile is null': sends(null),
+      'name is missing': sends({}),
+      'profile fails': fails(),
+      'profile never comes': never(),
+      'profile is null again': sends(null),
+    };
+    let time = 0;
+    let visits = 0;
+    function Clock() {
+      const [, setCount] = useState(0);
+      useEffect(() => {
+        const timer = setInterval(() => setCount((n) => n + 1), 5);
+        return () => clearInterval(timer);
+      }, []);
+      return <time>{++time}</time>;
+    }
+    /** A store that outlives the page, but not because of a response. */
+    function Visits() {
+      const [before] = useState(visits);
+      useEffect(() => {
+        visits++;
+      }, []);
+      return <SteadyState id="visits">{before ? 'Back' : 'New'}</SteadyState>;
+    }
+    /** Two requests in one part, and one of them is only shown with a name. */
+    function Both() {
+      const { data } = useGet<Profile>('/me');
+      const orders = useGet<string[]>('/orders');
+      return (
+        <SteadyState id="both">
+          {name({ data, loading: false })}
+          {orders.data?.join() ?? 'Loading orders'}
+        </SteadyState>
+      );
+    }
+    /** After its first load, its code is there and it starts with its data. */
+    const code = () =>
+      lazy(async () => ({ default: () => <Dashboard show={careful} /> }));
+    function lazily() {
+      const Part = code();
+      return (
+        <SteadyState id="dashboard">
+          <Suspense fallback="Loading the code">
+            <Part />
+          </Suspense>
+        </SteadyState>
+      );
+    }
+
+    test.each<[string, () => ReactElement]>([
+      ['the same words each time', () => page(careful)],
+      ['a part that loads its code first', lazily],
+      ['a clock beside the data', () => page(careful, <Clock />)],
+      [
+        'a clock in the part',
+        () =>
+          page((answer) => (
+            <>
+              <Clock /> {careful(answer)}
+            </>
+          )),
+      ],
+      ['a store that counts visits', () => page(careful, <Visits />)],
+      ['two requests that race', () => <Both />],
+      ['StrictMode', () => <StrictMode>{page(careful)}</StrictMode>],
+    ])('%s', async (_name, app) => {
+      const report = await sweep(app(), bad, quick);
+      expect(outcomes(report), formatBadResponses(report)).toEqual(
+        Object.keys(bad).map(() => 'held'),
+      );
+    });
+  });
+
+  test('code that first arrives with a bad response: a footer is no data, a spinner looks like it', async () => {
+    let arrive = () => {};
+    const once = (words: string) =>
+      lazy(async () => {
+        await new Promise<void>((resolve) => (arrive = resolve));
+        return { default: () => <p>{words}</p> };
+      });
+    const responses = (words: string) => ({
+      'profile never comes': {
+        serve: never(),
+        ready: () => {
+          arrive();
+          return screen.findByText(words);
+        },
+      },
+      'profile fails': fails(),
+    });
+    const Footer = once('About Kiln');
+    const footer = await sweep(
+      page(
+        careful,
+        <SteadyState id="footer">
+          <Suspense fallback="Loading">
+            <Footer />
+          </Suspense>
+        </SteadyState>,
+      ),
+      responses('About Kiln'),
+    );
+    expect(footer.ok, formatBadResponses(footer)).toBe(true);
+
+    const Spinner = once('Loading your profile');
+    const spinner = await sweep(
+      page((answer) =>
+        answer.loading ? (
+          <Suspense fallback="...">
+            <Spinner />
+          </Suspense>
+        ) : (
+          careful(answer)
+        ),
+      ),
+      responses('Loading your profile'),
+    );
+    expect(outcomes(spinner)).toEqual(['held', 'unreached']);
+    expect(spinner.problems).toEqual([
+      left('profile fails', 'profile never comes'),
+    ]);
+  });
+});
+
 describe('the page with its normal responses', () => {
   const bad = { 'profile is null': sends(null) };
 
