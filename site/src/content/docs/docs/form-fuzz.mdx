@@ -40,6 +40,7 @@ Now the test passes.
 - **`valid`** has a good value for every field, as a person types it. Each case starts there and changes one field, so a finding is about that field.
 - **`sent`** returns the last thing the form sent. Record it in your submit handler, as the test above does.
 - **`reset`** puts the form back before each case. A new `key` does it.
+- **`input`** is for a field that formats what you typed as you leave it, so that `1000` becomes `1,000`. Undo that here, or the report has a `silent-rewrite`: `input: ({ price }) => ({ price: String(price).replace(/,/g, '') })`.
 
 :::caution[Do not run this against a live service]
 The browser's own submission of the form is held back while a run is going, so the page does not go anywhere. What your code does on submit still happens, for every case: a request from your handler, and a React or Next.js server action, are really sent. Give the form a handler that only records.

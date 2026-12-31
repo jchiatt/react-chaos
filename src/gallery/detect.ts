@@ -550,8 +550,18 @@ export function relativeRect(
   };
 }
 
-/** A short selector for `el`, unique within the container where it can be. */
-export function selectorOf(container: Element, el: Element): string {
+/** Whether an id is one from useId (":r0:", "«r0»", "_r_0_"), or may be, by its look. */
+export const looksMadeUp = (id: string) => /[:«»\d]|_r_/.test(id);
+
+/**
+ * A short selector for `el`, unique within the container where it can be.
+ * An id that `uses` turns down is left out.
+ */
+export function selectorOf(
+  container: Element,
+  el: Element,
+  uses: (id: string) => boolean = () => true,
+): string {
   if (el === container) return ':scope';
   const parts: string[] = [];
   for (
@@ -560,9 +570,9 @@ export function selectorOf(container: Element, el: Element): string {
     node = node.parentElement
   ) {
     let part = node.tagName.toLowerCase();
-    // Ids from useId (":r0:", "«r0»", "_r_0_") differ from cell to cell, so
-    // only hand-written ids are used: they must match across conditions.
-    if (node.id && !/[:«»\d]|_r_/.test(node.id))
+    // An id that is made up differs from cell to cell, so only hand-written
+    // ids are used: they must match across conditions.
+    if (node.id && !looksMadeUp(node.id) && uses(node.id))
       part += `#${cssEscape(node.id)}`;
     else {
       const classes = Array.from(node.classList).slice(0, 2);
@@ -591,7 +601,7 @@ export function selectorOf(container: Element, el: Element): string {
   return parts.join(' > ');
 }
 
-function cssEscape(text: string): string {
+export function cssEscape(text: string): string {
   return typeof CSS !== 'undefined' && CSS.escape
     ? CSS.escape(text)
     : text.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);

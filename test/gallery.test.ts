@@ -251,6 +251,95 @@ describe('the condition plan', () => {
     expect(planCell(table, 'huge-data', 's').values.rows).toBe('500 rows');
   });
 
+  const manyIds = (...ids: unknown[]) =>
+    (
+      planCell(
+        defineCase(Table as never, { base: { rows: ids.map((id) => ({ id })) }, data: ['rows'] } as never),
+        'huge-data',
+        's',
+      ).props.rows as { id: unknown }[]
+    ).map((row) => row.id); // prettier-ignore
+  const uuid =
+    /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+
+  // A component may parse or check its ids: one made up for a new row must
+  // pass wherever the sample did.
+  test.each<[string, string[], RegExp]>([
+    ['digits', ['42'], /^[1-9]\d*$/],
+    ['digits that are near each other', ['41', '42', '44'], /^[1-9]\d*$/],
+    ['leading zeros', ['0042', '0043'], /^0\d{3}$/],
+    ['more digits than a number holds', ['1234567890123456789'], /^\d{19}$/],
+    ['a prefix', ['usr_42', 'usr_9'], /^usr_[1-9]\d*$/],
+    ['a word and a number', ['card1', 'card2'], /^card[1-9]\d*$/],
+    ['a UUID', ['6f1c2d9e-8b7a-4c3d-9e2f-1a2b3c4d5e6f'], uuid],
+    ['a UUID of one digit', ['99999999-9999-4999-8999-999999999999'], uuid],
+    ['a UUID of one letter', ['ffffffff-ffff-4fff-bfff-ffffffffffff'], uuid],
+    [
+      'UUIDs that are near each other',
+      ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'],
+      uuid,
+    ],
+    ['a UUID in capitals', ['6F1C2D9E-8B7A-4C3D-9E2F-1A2B3C4D5E6F'], /^[\dA-F-]{36}$/],
+    ['a UUID without dashes', ['6f1c2d9e8b7a4c3d9e2f1a2b3c4d5e6f'], /^6f1c2d9e8b7a4c3d9e2f[\da-f]{12}$/],
+    ['a ULID', ['01ARZ3NDEKTSV4RRFFQ69G5FAV'], /^01ARZ3NDEK[\dA-HJKMNP-TV-Z]{16}$/],
+    ['an ObjectId', ['507f1f77bcf86cd799439011'], /^507f1f77[\da-f]{16}$/],
+    ['a random part behind a prefix', ['cus_NffrFeUfNV2Hib'], /^cus_[\da-zA-Z]{14}$/],
+    ['a word', ['mug', 'cafe'], /^(mug|cafe)(-\d+)?$/],
+  ])('huge-data makes ids of the same form: %s', (_, samples, form) => {
+    const ids = manyIds(...samples);
+    expect(ids.slice(0, samples.length)).toEqual(samples);
+    expect(new Set(ids).size).toBe(500);
+    for (const id of ids) expect(id).toMatch(form);
+    expect(manyIds(...samples)).toEqual(ids);
+  }); // prettier-ignore
+
+  test('huge-data keeps an id that is a safe integer safe', () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    for (const samples of [[max], [max - 100_000, max], [1, 100_001]]) {
+      expect(manyIds(...samples).slice(0, samples.length)).toEqual(samples);
+      for (const ids of [
+        manyIds(...samples),
+        manyIds(...samples.map(String)),
+      ]) {
+        expect(new Set(ids.map(Number)).size).toBe(500);
+        expect(ids.every((id) => Number.isSafeInteger(Number(id)))).toBe(true);
+      }
+    }
+  });
+
+  test('huge-data never gives two rows one React key', () => {
+    const ids = manyIds(1, '200001', 'a', 'a-3', null, null);
+    expect(ids.slice(0, 6)).toEqual([1, '200001', 'a', 'a-3', null, null]);
+    const own = ids.filter((id) => id !== null).map(String);
+    expect(new Set(own).size).toBe(own.length);
+  });
+
+  test('huge-data applies to a case that has 500 rows already', () => {
+    const rows = Array.from({ length: 500 }, (_, i) => ({ id: `r${i}` }));
+    const plan = planCell(
+      defineCase(Table as never, { base: { rows }, data: ['rows'] } as never),
+      'huge-data',
+      's',
+    );
+    expect(plan.applies).toBe(true);
+    expect(plan.props.rows).toEqual(rows);
+  });
+
+  test('huge-data gives each new row its own id in every id field, and keeps null', () => {
+    const rows = [
+      { id: 'a1', userId: '7', parentId: null },
+      { id: 'a2', userId: '7', parentId: 'a1' },
+    ];
+    const many = planCell(
+      defineCase(Table as never, { base: { rows }, data: ['rows'] } as never),
+      'huge-data',
+      's',
+    ).props.rows as typeof rows;
+    expect(many.slice(0, 2)).toEqual(rows);
+    expect(new Set(many.map((row) => row.userId)).size).toBe(499);
+    expect(many.filter((row) => row.parentId === null)).toHaveLength(250);
+  });
+
   test('empty clears text, rows and images', () => {
     expect(planCell(table, 'empty', 's').props).toMatchObject({
       caption: '',

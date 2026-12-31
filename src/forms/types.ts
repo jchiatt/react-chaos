@@ -270,6 +270,6 @@ export interface FormFuzzReport {
     waived: number;
     skipped: number;
   };
-  /** One case id per cause, its example, for `only`. */
+  /** The case ids of the causes' examples, for `only`. A case that shows two causes is there once. */
   replay: string[];
 }

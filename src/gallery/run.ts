@@ -4,8 +4,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { CONDITION_IDS, planCell, type CellPlan } from './conditions';
 import {
   allows,
+  cssEscape,
   detectLayout,
   generatedTexts,
+  looksMadeUp,
   normalize,
   relativeRect,
   selectorOf,
@@ -210,6 +212,13 @@ class CellBoundary extends Component<
   }
 }
 
+/** What a cell renders. */
+function cellNode({ plan, options }: CellRun): ReactNode {
+  const node = createElement(plan.case.component, plan.props);
+  const info = { case: plan.case.id, condition: plan.condition };
+  return options.wrap ? options.wrap(node, info) : node;
+}
+
 /**
  * Mounts one cell into `host`, waits for it to settle, and checks it.
  * The caller unmounts it; `<Gallery>` keeps it on screen until then.
@@ -269,10 +278,8 @@ export async function mountCell(
     host.appendChild(container);
     if (plan.fontScale !== 1 && hasLayout(container))
       zoom = zoomText(container, plan.fontScale);
-    const info = { case: plan.case.id, condition: plan.condition };
     const mount = () => {
-      let node: ReactNode = createElement(plan.case.component, plan.props);
-      if (options.wrap) node = options.wrap(node, info);
+      const node = cellNode(run);
       const mounted = (root = createRoot(container, {
         // React 19 reports caught errors here; the boundary records them.
         onCaughtError: () => {},
@@ -319,6 +326,61 @@ export async function mountCell(
     dispose();
     throw error;
   }
+}
+
+/**
+ * The ids in a cell that were made up while it mounted, though they look
+ * hand-written, such as `mantine-hxrsbtois`. To find them, the cell is
+ * rendered again, but only to text: nothing is mounted, so no effect runs and
+ * no image loads. An id that is in the text is hand-written. One that is not
+ * is made up if the element in its place has an id that is made up: it is from
+ * useId, or it is another each time.
+ */
+async function madeUpIds(
+  run: CellRun,
+  container: HTMLElement,
+): Promise<Set<string>> {
+  const madeUp = new Set<string>();
+  // Only here, so that a page with a <Gallery> does not load it for nothing.
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const render = () => {
+    const template = container.ownerDocument.createElement('template');
+    // With a digit in it, every id from useId looks made up.
+    const options = { identifierPrefix: 'chaos0' };
+    template.innerHTML = renderToStaticMarkup(cellNode(run), options);
+    return template.content;
+  };
+  // React moves these to the <head>, or adds some for the images.
+  const children = (el: ParentNode) =>
+    Array.from(el.children).filter(
+      (child) => !/^(LINK|META|TITLE|STYLE|SCRIPT)$/.test(child.tagName),
+    );
+  const inPlaceOf = (el: Element, root: ParentNode): Element | undefined => {
+    const parent = el.parentElement!;
+    const other = parent === container ? root : inPlaceOf(parent, root);
+    return other && children(other)[children(parent).indexOf(el)];
+  };
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const text = render();
+    const again = render();
+    for (const el of container.querySelectorAll('[id]')) {
+      if (!el.id || text.querySelector(`#${cssEscape(el.id)}`)) continue;
+      const other = inPlaceOf(el, text);
+      if (
+        other?.id &&
+        other.tagName === el.tagName &&
+        (looksMadeUp(other.id) || inPlaceOf(el, again)?.id !== other.id)
+      )
+        madeUp.add(el.id);
+    }
+  } catch {
+    // It renders only in a page. Then nothing is known, and the ids are kept.
+  } finally {
+    console.error = originalError;
+  }
+  return madeUp;
 }
 
 interface Settled {
@@ -486,6 +548,15 @@ async function check(
     if (reason) unreached.push(reason);
   }
 
+  const selectors = (uses?: (id: string) => boolean) =>
+    detected.map((d) => selectorOf(container, d.element, uses));
+  const used = new Set<string>();
+  let names = selectors((id) => !!used.add(id));
+  if (used.size) {
+    const madeUp = await madeUpIds(run, container);
+    if (madeUp.size) names = selectors((id) => !madeUp.has(id));
+  }
+
   // One finding per kind, rule and element: a rule broken by 500 rows' links
   // is one finding "(and 499 more like it)", not 500. Crashes and console
   // errors also key on their message, so a different error is not "as in base".
@@ -493,8 +564,8 @@ async function check(
     string,
     { d: Detected; selector: string; count: number }
   >();
-  for (const d of detected) {
-    const selector = selectorOf(container, d.element);
+  for (const [i, d] of detected.entries()) {
+    const selector = names[i]!;
     const key = findingKey(d.kind, d.rule, selector, d.fingerprint);
     const group = groups.get(key);
     if (group) group.count++;
