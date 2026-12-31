@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.3.3
+
+Two fixes for ids in the Disaster Gallery: the ones that a library makes up, and the ones that the gallery makes up for `huge-data`. And three small things in form fuzz.
+
+### The rows of `huge-data` have ids that your component could really get
+
+`huge-data` repeats your sample rows until there are 500, and gives each its own id. To an id that was a string it added `-0`, `-1`, `-2` and so on. So `42` became `42-0`, and a UUID was no longer a UUID. A component that calls `BigInt(id)`, or checks its ids, crashed, and the report said that your component was broken when it was not.
+
+Now your own rows keep their ids, and a new row gets one of the same form ([#93](https://github.com/jchiatt/react-chaos/issues/93)):
+
+- `42` is followed by `43`, `usr_42` by `usr_43`, and `0042` by `0043`.
+- A UUID stays a valid UUID of the same version. A ULID and a MongoDB ObjectId stay valid too.
+- An id with no number to count up, such as `mug`, still becomes `mug-1`.
+
+### The gallery gives the same report on every run, also with random ids
+
+Some component libraries make up an id each time a component mounts. Most of Mantine's look like `mantine-1xk93mzqa`, and the gallery left those out of its selectors. But about 1 in 19 has no digit, such as `mantine-hxrsbtois`, and it took that for an id you had written. Then the selector changed from run to run, and a finding that was already in `base` was counted again in other columns.
+
+Now an id that was made up is left out, whatever it looks like and whichever library made it. The ids you write are still in the selectors. ([#90](https://github.com/jchiatt/react-chaos/issues/90))
+
+To tell them apart, the gallery renders the component again when a finding would show an id without a digit. It renders it to text only, with `react-dom/server`, so nothing is mounted and no effect runs. [The guide](https://reactchaos.dev/docs/disaster-gallery#how-a-finding-names-its-element) says how it decides, and which ids it cannot tell.
+
+### Form fuzz
+
+- The `replay` line names a case once, also when it is the example for two causes.
+- If the input with a field's name is `type="hidden"`, as in React Aria's `NumberField`, the report now says that `fields` can name the input a person types into.
+- [The guide](https://reactchaos.dev/docs/form-fuzz#fuzz-your-own-form) says what to do about a field that turns `1000` into `1,000` as you leave it.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change.
+
+- `huge-data` has other ids than before. If your component shows its ids and you compare the report with a saved one, the text or the size in a finding may differ. If another prop names a row by its id, such as `selectedId`, that row is now there, so the cell may show it as selected.
+- If you had put `skip: ['huge-data']` on a component because of its ids, you can take it out.
+- With a library that makes up ids, the report may have fewer findings than before, and other selectors. If you wrote every id yourself, or they come from `useId`, it is the same as before.
+- Two elements with the same classes and made-up ids get the same selector. So if one is broken in `base` and the other only under a condition, the second is marked as in `base`, as it always was for ids from `useId`. Mend the first, and the second is reported.
+- A component, and your `wrap`, may be called more often than it is mounted. That matters only if you count renders.
+- If you compare the printed form fuzz report with a saved one, the message for a hidden input is longer, and a `replay` line that named a case twice is shorter.
+
 ## 2.3.2
 
 Two fixes for the Disaster Gallery. Both came from trying it on MUI, Ant Design and Mantine, where too many cells were marked `?`, which means that the cell proves nothing.

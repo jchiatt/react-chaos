@@ -3,7 +3,12 @@
 import { afterEach, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
 import { z } from 'zod';
-import { fuzzForm, vitestDriver, type FormFuzzOptions } from '../src/forms';
+import {
+  formatFormFuzz,
+  fuzzForm,
+  vitestDriver,
+  type FormFuzzOptions,
+} from '../src/forms';
 
 const driver = () => vitestDriver(commands);
 const browserCommands = commands as unknown as {
@@ -312,4 +317,63 @@ it('P2: a huge schema limit leaves out boundaries it cannot build, instead of th
     }),
   );
   expect(report.ok).toBe(true);
+});
+
+it('a hidden input with the name says which option names the visible one', async () => {
+  const html = '<input name="x" type="hidden" value="Ann"><input class="seen">';
+  const options = {
+    html,
+    init: (form: Form) => {
+      const seen = form.querySelector<HTMLInputElement>('.seen')!;
+      seen.oninput = () => (form.x.value = seen.value);
+    },
+  };
+  const report = await fuzzForm(setup(options));
+  expect(report.fields[0]!.reason).toBe(
+    'its input is type="hidden", which form fuzz does not drive yet; name the input a person types into with fields: { x: \'<selector>\' }',
+  );
+  host!.remove();
+  const mended = await fuzzForm(setup({ ...options, fields: { x: '.seen' } }));
+  expect(mended.unreached).toEqual([]);
+  expect(mended.ok, formatFormFuzz(mended)).toBe(true);
+  host!.remove();
+  const other = await fuzzForm(
+    setup({ html: '<input name="x" type="range">' }),
+  );
+  expect(other.fields[0]!.reason).toBe(
+    'its input is type="range", which form fuzz does not drive yet',
+  );
+});
+
+it('a field that formats on blur is a rewrite until `input` undoes it, as the guide says', async () => {
+  const plain = (text: unknown) => String(text).replace(/,/g, '');
+  const schema = z.object({ price: z.coerce.number().min(0).max(5000) });
+  const options: Parameters<typeof setup>[0] = {
+    html: '<input name="price">',
+    schema,
+    valid: { price: '12' },
+    only: ['price/maximum'],
+    init: (form) => {
+      form.price.onblur = () =>
+        (form.price.value = Number(plain(form.price.value)).toLocaleString(
+          'en',
+        ));
+    },
+    handle: (form) => ({ price: Number(plain(form.price.value)) }),
+  };
+  const report = await fuzzForm(setup(options));
+  expect(report.cases[0]).toMatchObject({ input: '5000', dom: '5,000' });
+  expect(report.causes.map((c) => [c.kind, c.example.case])).toEqual([
+    ['silent-rewrite', 'price/maximum'],
+    ['ui-accepts-invalid', 'price/maximum'],
+  ]);
+  expect(report.replay).toEqual(['price/maximum']); // two causes, one case
+  host!.remove();
+  const mended = await fuzzForm(
+    setup({
+      ...options,
+      input: ({ price }) => ({ price: String(price).replace(/,/g, '') }),
+    }),
+  );
+  expect(mended.ok, formatFormFuzz(mended)).toBe(true);
 });

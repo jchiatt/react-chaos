@@ -451,6 +451,12 @@ async function fuzz(
     const type = inputType(el);
     if ('reason' in type) {
       field.reason = type.reason;
+      // Component libraries put the name on a hidden input beside the one
+      // that a person types into.
+      if ((el as HTMLInputElement).type === 'hidden')
+        field.reason += `; name the input a person types into with fields: { ${
+          /^[a-z_$][\w$]*$/i.test(name) ? name : JSON.stringify(name)
+        }: '<selector>' }`;
       unreached.push(name);
       continue;
     }
@@ -1000,7 +1006,9 @@ async function fuzz(
       notes,
       unreached,
       summary,
-      replay: [...causes.values()].map((cause) => cause.example.case),
+      replay: [
+        ...new Set([...causes.values()].map((cause) => cause.example.case)),
+      ],
     };
   }
 }

@@ -136,8 +136,7 @@ export function planCell(
     let rows: unknown[] = base;
     if (condition === 'empty') rows = [];
     else if (condition === 'null-data') rows = withNulls(base);
-    else if (condition === 'huge-data')
-      rows = Array.from({ length: 500 }, (_, i) => cycleRow(base, i));
+    else if (condition === 'huge-data') rows = manyRows(base);
     else if (textual) {
       const r = rng(slot);
       rows = base.map((row) =>
@@ -156,11 +155,14 @@ export function planCell(
 
   // A condition on the slots applies only if it changed one: a cell that
   // renders what base does would be a pass that tested nothing. The others
-  // change the container (`dir` alone can break a layout).
+  // change the container (`dir` alone can break a layout). 500 rows are what
+  // huge-data tests, also when the case has them already.
   const applies =
     condition === 'base' ||
     (!caseDef.skip.includes(condition) &&
       (CONTAINER_CONDITIONS.has(condition) ||
+        (condition === 'huge-data' &&
+          caseDef.data.some((slot) => isRows(caseDef.base[slot]))) ||
         [...caseDef.text, ...caseDef.images, ...caseDef.data].some(
           (slot) => !sameValue(props[slot], caseDef.base[slot]),
         )));
@@ -263,21 +265,107 @@ function withNulls(base: unknown[]): unknown[] {
   });
 }
 
-/** Row `index` of 500: the base rows over and over, with ids kept unique. */
-function cycleRow(base: unknown[], index: number): unknown {
-  const row = base[index % base.length];
-  if (!isRecord(row)) return row;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(row)) {
-    out[key] = !IDENTITY_KEY.test(key)
-      ? value
-      : typeof value === 'number'
-        ? value + index * 100_000
-        : typeof value === 'string'
-          ? `${value}-${index}`
-          : value;
+/** The sample rows as they are, then copies of them up to 500, each with ids of its own. */
+function manyRows(base: unknown[]): unknown[] {
+  const rows = base.slice(0, 500);
+  // As text, because React compares keys so: 1 and '1' are the same key.
+  const taken = new Map<string, Set<string>>();
+  const idsOf = (row: Record<string, unknown>) =>
+    Object.entries(row).filter(
+      (field): field is [string, string | number] =>
+        IDENTITY_KEY.test(field[0]) &&
+        (typeof field[1] === 'string' || typeof field[1] === 'number'),
+    );
+  for (const row of rows)
+    if (isRecord(row))
+      for (const [key, id] of idsOf(row))
+        taken.set(key, (taken.get(key) ?? new Set()).add(String(id)));
+
+  for (let index = rows.length; index < 500; index++) {
+    const row = base[index % base.length];
+    if (!isRecord(row)) {
+      rows.push(row);
+      continue;
+    }
+    const copy = { ...row };
+    for (const [key, sample] of idsOf(row)) {
+      const ids = taken.get(key)!;
+      let id = sample;
+      // At most 499 are taken, and 500 numbers in a row give 500 ids.
+      for (let n = index; n < index + 500 && ids.has(String(id)); n++)
+        id = nthId(sample, n);
+      ids.add(String(id));
+      copy[key] = id;
+    }
+    rows.push(copy);
   }
-  return out;
+  return rows;
+}
+
+/**
+ * The `n`th id after a sample one, in a form that the component could really
+ * get. The end of a string counts up:
+ *
+ * - A token of 12 or more hex digits, or one with a letter after a digit,
+ *   keeps its length and its alphabet: a UUID (with its version and variant),
+ *   an ObjectId, a ULID, most random ids.
+ * - Any other number at the end may grow: `usr_42`, `usr_43`, … `usr_100`.
+ * - A string with neither gets the number behind it: `mug-7`.
+ *
+ * A safe integer stays safe, as a number and as a string of digits.
+ */
+function nthId(id: string | number, n: number): string | number {
+  if (typeof id === 'number') {
+    const next = id + n * 100_000;
+    return Number.isSafeInteger(id) && !Number.isSafeInteger(next)
+      ? id - n * 100_000
+      : next;
+  }
+
+  if (
+    /^\d+$/.test(id) &&
+    Number.isSafeInteger(Number(id)) &&
+    !Number.isSafeInteger(Number(id) + n)
+  )
+    return String(Number(id) - n).padStart(id.length, '0');
+
+  const token = /[\da-z]*$/i.exec(id)![0];
+  const room = [...token].reduce((all, c) => all * wheelOf(c).length, 1);
+  if (/[\da-f]{12}$/i.test(token) || (/\d[a-z]/i.test(token) && room >= 500))
+    return id.slice(0, id.length - token.length) + countUp(token, n).text;
+
+  const number = /\d*$/.exec(id)![0];
+  if (!number) return `${id}-${n}`;
+  const { text, carry } = countUp(number, n);
+  return id.slice(0, -number.length) + (carry || '') + text;
+}
+
+/**
+ * Characters that can take each other's place in nearly every alphabet for
+ * ids: a to f stay hexadecimal, and i, l, o and u stay as they are, since a
+ * ULID has none.
+ */
+const WHEELS = [
+  '0123456789',
+  'abcdef',
+  'ABCDEF',
+  'ghjkmnpqrstvwxyz',
+  'GHJKMNPQRSTVWXYZ',
+];
+const wheelOf = (char: string) =>
+  WHEELS.find((wheel) => wheel.includes(char)) ?? char;
+
+/** Adds `n` to a token as an odometer does. What no longer fits is the `carry`. */
+function countUp(token: string, n: number): { text: string; carry: number } {
+  let text = '';
+  let carry = n;
+  for (const char of [...token].reverse()) {
+    const wheel = wheelOf(char);
+    const at = wheel.indexOf(char) + carry;
+    text = wheel[at % wheel.length] + text;
+    carry = Math.floor(at / wheel.length);
+  }
+  return { text, carry };
 }
 
 function mapStrings(row: unknown, fn: (text: string) => string): unknown {

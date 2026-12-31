@@ -142,7 +142,7 @@ You do not need this to use the gallery. It is for the day a finding, or a missi
 The text conditions reach the text in your rows as well. They leave ids and addresses alone, so that keys and links stay valid.
 
 - **`null-data`** sets each field to `null` in every other row that has a value for it, or in the only one that does. Ids are kept. A single row keeps its ids and nothing else.
-- **`huge-data`** repeats your rows until there are 500, and changes the ids so that each is still its own.
+- **`huge-data`** repeats your rows until there are 500. Your own rows keep their ids, and each new one gets its own, of the same form: `42` is followed by `43`, and a UUID stays a UUID. An id with no number to count up gets one behind it, such as `mug-1`.
 
 Does a component show only some of its rows? Give it one sample row. With more, a field may be `null` only in a row that is never shown.
 
@@ -181,6 +181,22 @@ All measurements allow 1 px for rounding. Text that is cut off at the top or the
 - **`broken-image`** wants something in the image's place. Hide the image, remove it, or give it `alt=""` with initials behind it, and it is fine. An image without an address is broken too.
 - **`crash`** shows the error in its cell, and the other cells still run.
 - **`console-error`** listens while the cell mounts: its first render and the effects of that. What is logged later, from a timer or another cell, goes to the console as always.
+
+### How a finding names its element
+
+By its id if you wrote one, and otherwise by its tag and its classes. Many libraries make up an id each time a component mounts. A selector with one would change from run to run, so those are left out. So is every id with a digit in it, and every id from `useId`.
+
+An id without a digit may be made up too. Before a finding shows one, the gallery renders the component again, to text only: nothing is mounted, no effect runs and no image loads. An id that is in that text is one you wrote. If the element in its place has another one there, and that one was made up, so was this one.
+
+It cannot tell a made-up id without a digit from yours in these cases, and then the selector may change from run to run:
+
+- The element is not there in the first render, but comes later, such as after loading.
+- The component cannot be rendered to text, such as one with an open dialog in a portal.
+- The id was made up once, when a file was loaded, and not for each mount.
+
+The other way round, an id of yours may be left out. That can happen if the first render has another version of the component in that element's place, such as the one for phones, with an id from `useId`. The finding is still reported, under its tag and its classes.
+
+Elements without an id of yours can end up with the same selector. If one of them is broken in `base` and another only under a condition, the second is marked as in `base`. An id of your own on each, without a digit, keeps them apart.
 
 ### The report as data
 
