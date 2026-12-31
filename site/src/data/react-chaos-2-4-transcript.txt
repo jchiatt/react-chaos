@@ -1,0 +1,24 @@
+React Chaos 2.4: transcript
+
+One narrator (a synthetic voice). The times are where each scene starts.
+
+0:00  A table, and one short name
+This table of orders looks fine. It was given one row, just as the API sends it, and the customer is Ann Lee. A short name. Not every customer has one.
+
+0:12  The Disaster Gallery takes your table and a row
+React Chaos is a library that tests how a React page copes when something goes wrong. Its Disaster Gallery takes your table, and a row from your API. In a real browser, it fills that row with very long words, emoji and right-to-left text, and marks what breaks.
+
+0:30  Five crashes, from a status that no API sends
+Five of its twelve conditions crash this table. But look at the row. The date is untouched: the gallery knows dates in this form. The status was paid, and now it is something your API would never send. The table looks up its color, finds nothing, and crashes.
+
+0:47  One line: keep: ['status']
+That is not the table's fault, and the report has a hint: if a field holds codes, add keep. So you add one line: keep: ['status']. Only what people cannot write, though. If a customer's name crashes your table, that is a real bug.
+
+1:04  The real fault that is left
+Run it again. The crashes are gone. Emoji fit, and so does right-to-left text. One finding is left, and this one is real. Sixty letters without a space, in the customer's name, push the table out of its box. Before, a crash was hiding it.
+
+1:21  The one-line fix
+One line of CSS lets the cell break a long word. Now the table stays in its box, and the same check passes in an ordinary test.
+
+1:30  Install it
+Install React Chaos from npm. The guide, with a test you can copy, is at reactchaos.dev.

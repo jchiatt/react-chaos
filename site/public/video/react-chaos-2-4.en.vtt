@@ -1,0 +1,95 @@
+WEBVTT
+
+00:00:01.400 --> 00:00:03.130
+This table of orders looks fine.
+
+00:00:03.410 --> 00:00:09.130
+It was given one row, just as the API sends
+it, and the customer is Ann Lee.
+
+00:00:09.150 --> 00:00:11.650
+A short name. Not every customer has one.
+
+00:00:12.350 --> 00:00:18.042
+React Chaos is a library that tests how a React
+page copes when something goes wrong.
+
+00:00:18.062 --> 00:00:22.274
+Its Disaster Gallery takes your table,
+and a row from your API.
+
+00:00:22.294 --> 00:00:26.420
+In a real browser, it fills that row
+with very long words, emoji
+
+00:00:26.694 --> 00:00:29.852
+and right-to-left text, and
+marks what breaks.
+
+00:00:30.700 --> 00:00:33.522
+Five of its twelve conditions
+crash this table.
+
+00:00:33.822 --> 00:00:37.021
+But look at the row. The
+date is untouched:
+
+00:00:37.041 --> 00:00:38.820
+the gallery knows dates in this form.
+
+00:00:39.156 --> 00:00:43.650
+The status was paid, and now it is
+something your API would never send.
+
+00:00:43.670 --> 00:00:47.320
+The table looks up its color, finds
+nothing, and crashes.
+
+00:00:47.883 --> 00:00:51.303
+That is not the table's fault, and
+the report has a hint:
+
+00:00:51.695 --> 00:00:54.115
+if a field holds codes, add keep.
+
+00:00:54.497 --> 00:00:57.529
+So you add one line: keep: ['status'].
+
+00:00:57.989 --> 00:01:00.221
+Only what people cannot write, though.
+
+00:01:00.241 --> 00:01:03.913
+If a customer's name crashes your
+table, that is a real bug.
+
+00:01:04.517 --> 00:01:06.919
+Run it again. The crashes are gone.
+
+00:01:07.231 --> 00:01:10.543
+Emoji fit, and so does right-to-left text.
+
+00:01:10.563 --> 00:01:13.835
+One finding is left, and this one is real.
+
+00:01:13.855 --> 00:01:17.597
+Sixty letters without a space, in the
+customer's name, push the table
+
+00:01:17.617 --> 00:01:21.087
+out of its box. Before, a
+crash was hiding it.
+
+00:01:22.217 --> 00:01:25.929
+One line of CSS lets the cell
+break a long word.
+
+00:01:25.949 --> 00:01:30.067
+Now the table stays in its box, and the same
+check passes in an ordinary test.
+
+00:01:31.150 --> 00:01:33.900
+Install React Chaos from npm.
+
+00:01:33.920 --> 00:01:38.092
+The guide, with a test you can copy,
+is at reactchaos.dev.
