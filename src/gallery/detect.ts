@@ -610,11 +610,19 @@ export function textSizes(
 
 /**
  * What a person can actually see or hear: the text of rendered text runs,
- * and user-facing attributes and form values of rendered elements.
+ * and user-facing attributes and form values of rendered elements. The `alt`
+ * of an element in `withoutAlt` is left out.
  */
-export function visibleEvidence(container: HTMLElement): {
+export function visibleEvidence(
+  container: HTMLElement,
+  withoutAlt?: Set<Element>,
+): {
   text: string;
   spaced: string;
+  /** Each text run by itself. */
+  pieces: string[];
+  /** Whether there is any text or drawing to look at. An <img> may be blank. */
+  drawn: boolean;
   attributes: string[];
   elements: Element[];
 } {
@@ -625,6 +633,7 @@ export function visibleEvidence(container: HTMLElement): {
   for (const el of elements) {
     for (const name of ['title', 'aria-label', 'alt', 'placeholder']) {
       const value = el.getAttribute(name);
+      if (name === 'alt' && withoutAlt?.has(el)) continue;
       if (value) attributes.push(normalize(value));
     }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
@@ -633,9 +642,53 @@ export function visibleEvidence(container: HTMLElement): {
   return {
     text: normalize(pieces.join('')),
     spaced: normalize(pieces.join(' ')),
+    pieces: pieces.map(normalize),
+    drawn:
+      pieces.length > 0 || elements.some((el) => isShape(el, ctx.style(el))),
     attributes,
     elements,
   };
+}
+
+/**
+ * What CSS draws before and after the elements, where it has any words, such
+ * as a badge. It is the `content` as the browser prints it, to be compared
+ * whole: which part of it is to be seen is not always plain.
+ */
+export function generatedTexts(container: HTMLElement): string[] {
+  const ctx = new Context(container);
+  return ctx.elements
+    .filter((el) => !ctx.isHidden(el))
+    .flatMap((el) =>
+      ['::before', '::after'].flatMap((pseudo) => {
+        const cs = ctx.win.getComputedStyle(el, pseudo);
+        const hidden =
+          cs.display === 'none' ||
+          cs.visibility !== 'visible' ||
+          cs.opacity === '0';
+        const strings = cs.content
+          .replace(/url\("(\\.|[^"\\])*"\)/g, '')
+          .matchAll(/"((?:\\.|[^"\\])*)"/g);
+        return !hidden && Array.from(strings).some(([, text]) => text!.trim())
+          ? [cs.content]
+          : [];
+      }),
+    );
+}
+
+/** A part of an SVG that is painted. */
+function isShape(el: Element, cs: CSSStyleDeclaration): boolean {
+  if (!/^(path|circle|ellipse|rect|polygon|polyline|use)$/.test(el.tagName))
+    return false;
+  if (!area(toBox(el.getBoundingClientRect()))) return false;
+  return (['fill', 'stroke'] as const).some((paint) => {
+    const color = cs.getPropertyValue(paint);
+    return (
+      color !== 'none' &&
+      alpha(color) > 0 &&
+      cs.getPropertyValue(`${paint}-opacity`) !== '0'
+    );
+  });
 }
 
 /** True when `data-chaos-allow` on `el` or an ancestor up to `container` allows `kind`. */

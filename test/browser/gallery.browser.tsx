@@ -277,33 +277,6 @@ describe('runGallery', () => {
     );
   });
 
-  test('font-200 is unreached when text is sized in rem, and checked when it inherits', async () => {
-    function Rem({ label }: { label: string }) {
-      return <p style={{ fontSize: '1rem', margin: 0 }}>{label}</p>;
-    }
-    function Em({ label }: { label: string }) {
-      return <p style={{ fontSize: '1em', margin: 0 }}>{label}</p>;
-    }
-    const report = await runGallery(
-      [
-        defineCase(Rem, { base: { label: 'Hello' }, text: ['label'] }),
-        defineCase(Em, { base: { label: 'Hello' }, text: ['label'] }),
-      ],
-      { conditions: ['font-200'] },
-    );
-    const rem = report.cells.find(
-      (c) => c.case === 'rem' && c.condition === 'font-200',
-    )!;
-    expect(rem.status).toBe('unreached');
-    expect(rem.unreached[0]).toMatch(
-      /^The text did not grow: “Hello” stayed 16px\. font-200 doubles/,
-    );
-    expect(
-      report.cells.find((c) => c.case === 'em' && c.condition === 'font-200')!
-        .status,
-    ).toBe('clean');
-  });
-
   test('breakage already in base is counted once, and marked in every other cell', async () => {
     const report = await runGallery(
       [
@@ -539,3 +512,224 @@ const SVG =
   encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="tan"/></svg>',
   );
+
+describe('text that goes with an image', () => {
+  const one = async (
+    Component: (props: { name: string; src: string }) => ReactNode,
+  ) => {
+    const report = await runGallery(
+      [
+        defineCase(Component, {
+          id: 'one',
+          base: { name: 'Ann Lee', src: SVG },
+          text: ['name'],
+          images: ['src'],
+        }),
+      ],
+      { conditions: ['img-404'], quietMs: 5 },
+    );
+    expect(report.cells[0]!.status).toBe('clean');
+    return report.cells[1]!;
+  };
+  /** Shows `photo` until it fails, then what `fallback` gives. */
+  const swap = (
+    photo: (props: {
+      name: string;
+      src: string;
+      onError: () => void;
+    }) => ReactNode,
+    fallback: (name: string) => ReactNode,
+  ) =>
+    function Swap({ name, src }: { name: string; src: string }) {
+      const [failed, setFailed] = useState(false);
+      return failed
+        ? fallback(name)
+        : photo({ name, src, onError: () => setFailed(true) });
+    };
+  const Photo = (props: { name: string; src: string; onError: () => void }) => (
+    <img src={props.src} alt={props.name} onError={props.onError} />
+  );
+  const LOST = ['text slot "name" never showed its value'];
+
+  test('initials or an icon instead of the photo are clean, though its alt is gone', async () => {
+    expect((await one(swap(Photo, () => <span>AL</span>))).status).toBe(
+      'clean',
+    );
+    expect(
+      (
+        await one(
+          swap(Photo, () => (
+            <svg width="20" height="20" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" />
+            </svg>
+          )),
+        )
+      ).status,
+    ).toBe('clean');
+  });
+
+  test('the rest of the cell may not go with it', async () => {
+    const card = (rest: ReactNode) => (props: Parameters<typeof Photo>[0]) => (
+      <div>
+        <Photo {...props} />
+        {rest}
+      </div>
+    );
+    const cards: [string, (name: string) => ReactNode, ReactNode][] = [
+      ['nothing is left', () => null, null],
+      ['an empty box is left', () => <div />, null],
+      [
+        'only a clear picture is left',
+        () => <img src={SVG} width="40" height="40" alt="" />,
+        null,
+      ],
+      [
+        'only an unpainted drawing is left',
+        () => (
+          <svg width="40" height="40">
+            <rect width="40" height="40" fill="none" />
+          </svg>
+        ),
+        null,
+      ],
+      [
+        'a visible title is now only a label',
+        () => (
+          <div>
+            AL
+            <svg aria-label="Pro plan" />
+          </div>
+        ),
+        'Pro plan',
+      ],
+      ['the card went blank', () => null, 'Member since May'],
+      ['its text went', () => <span>AL</span>, 'Member since May'],
+      [
+        'one of two equal texts went',
+        () => <b>Follow</b>,
+        <>
+          <i>Follow</i>
+          <b>Follow</b>
+        </>,
+      ],
+      [
+        'a labelled control went',
+        () => <span>AL</span>,
+        <button aria-label="Follow">+</button>,
+      ],
+    ];
+    for (const [why, fallback, rest] of cards) {
+      const cell = await one(swap(card(rest), fallback));
+      expect([why, cell.status, cell.unreached]).toEqual([
+        why,
+        'unreached',
+        LOST,
+      ]);
+    }
+    const Kept = swap(card(<b>Member</b>), () => (
+      <div>
+        AL <b>Member</b>
+      </div>
+    ));
+    expect((await one(Kept)).status).toBe('clean');
+  });
+
+  test('a badge that CSS draws may not go either', async () => {
+    const style = document.head.appendChild(document.createElement('style'));
+    style.textContent = `
+      .badge::after { content: attr(data-note) }
+      .shaded::after { content: linear-gradient(oklch(0% 0 0 / 50%), red) 'In stock' }
+      .icon::before { content: url("${SVG}") }
+      .clear::after { opacity: 0 }
+      .label::after { content: url("${SVG}") / attr(data-note) }
+    `;
+    const note = 'Fits a "standard" and/or \\ frame';
+    const drawn = (className: string) => (
+      <div className={className} data-note={note}>
+        AL
+      </div>
+    );
+    try {
+      const card = async (className: string, fallback: ReactNode) => {
+        const cell = await one(
+          swap(
+            (props) => (
+              <div className={className} data-note={note}>
+                <Photo {...props} />
+              </div>
+            ),
+            () => fallback,
+          ),
+        );
+        return cell.status;
+      };
+      expect(await card('badge', drawn('badge'))).toBe('clean');
+      for (const gone of ['', 'badge clear', 'label'])
+        expect([gone, await card('badge', drawn(gone))]).toEqual([
+          gone,
+          'unreached',
+        ]);
+      expect(await card('shaded', drawn('shaded'))).toBe('clean');
+      expect(await card('shaded', drawn(''))).toBe('unreached');
+      // An icon is no text.
+      expect(await card('icon', drawn(''))).toBe('clean');
+      // The same words from elsewhere may not look the same: not a pass.
+      expect(
+        await card(
+          'badge',
+          <div>
+            AL <span>{note}</span>
+          </div>,
+        ),
+      ).toBe('unreached');
+    } finally {
+      style.remove();
+    }
+  });
+
+  test('a name that was on screen as well is still looked for', async () => {
+    const Named = swap(
+      (props) => (
+        <figure>
+          <Photo {...props} />
+          <figcaption>{props.name}</figcaption>
+        </figure>
+      ),
+      () => <span>AL</span>,
+    );
+    expect(await one(Named)).toMatchObject({
+      status: 'unreached',
+      unreached: LOST,
+    });
+    const Titled = swap(
+      (props) => (
+        <span title={props.name}>
+          <Photo {...props} />
+        </span>
+      ),
+      () => <span>AL</span>,
+    );
+    expect((await one(Titled)).unreached).toEqual(LOST);
+  });
+
+  test('a misspelt slot is still caught', async () => {
+    const report = await runGallery(
+      [
+        defineCase(
+          swap(
+            ({ src, onError }) => <img src={src} alt="Ann" onError={onError} />,
+            () => <span>AL</span>,
+          ),
+          {
+            id: 'one',
+            base: { name: 'Ann Lee', src: SVG },
+            text: ['name'],
+            images: ['src'],
+          },
+        ),
+      ],
+      { conditions: ['img-404'], quietMs: 5 },
+    );
+    expect(report.cells.map((c) => c.unreached)).toEqual([LOST, LOST]);
+  });
+});

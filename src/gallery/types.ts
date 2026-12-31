@@ -16,9 +16,10 @@ import type { ComponentType, ReactNode } from 'react';
  * - `huge-data`: 500 rows in every data slot.
  * - `img-404`: every image slot points at an image that fails to load.
  * - `narrow`: the container at half its width, at most 320 px.
- * - `font-200`: the container's font size doubled. This approximates browser
- *   text zoom; text sized in `rem` or `px` does not grow, and the cell then
- *   says so instead of passing.
+ * - `font-200`: the font size of the page's root and of the container doubled,
+ *   as for a reader who has set a larger font in the browser. Text sized in
+ *   `rem`, `em` or `%` grows; text in `px` does not, there or here, and the
+ *   cell then says so instead of passing.
  */
 export type ConditionId =
   | 'base'
