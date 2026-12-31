@@ -1,0 +1,147 @@
+---
+import Install from '../../components/Install.astro';
+import Output from '../../components/Output.astro';
+import PageCode from '../../components/PageCode.astro';
+import Release from '../../layouts/Release.astro';
+---
+
+<Release
+  release="2.4.0"
+  title="React Chaos 2.4 takes rows as your API sends them"
+  description="Test a table with a real row, date and status code included. The Disaster Gallery replaces what people write, and leaves alone what a program wrote."
+  heading="2.4 takes rows as your API sends them"
+>
+  <Fragment slot="lead">
+    The Disaster Gallery renders a component with very long words, emoji, right-to-left text and
+    missing data, in a real browser, and finds what breaks. With 2.4 you can test a table that way
+    with a row straight from your API, dates and status codes included.
+  </Fragment>
+
+  <h2>A table of orders, and its test</h2>
+  <div class="prose">
+    <p>
+      This table formats a date, and looks up the label and colour of a status. The
+      status is always <code>paid</code>, <code>refunded</code> or <code>null</code>:
+    </p>
+  </div>
+  <PageCode file="disaster-gallery/OrdersTable.tsx" />
+  <div class="prose">
+    <p>
+      This is its test, with one row from the API. <code>data</code> names the prop that holds the
+      rows. To try it on a table of your own, put in your component, a row of yours and the name of
+      your prop. Make up the names and addresses in it first, because the test goes into your
+      repository. <a href="/docs/disaster-gallery">The guide</a> has the install, and the config that
+      makes Vitest run it in a real browser.
+    </p>
+  </div>
+  <PageCode file="disaster-gallery/orders.test.tsx" />
+
+  <h2>A crash that is not the table’s fault</h2>
+  <div class="prose">
+    <p>
+      The test fails, and the table is not to blame. The gallery replaces the text in the row, to see
+      whether the table can take it. It cannot tell that <code>paid</code> is a code and
+      <code>Ann Lee</code> is a name, so it replaces both. The table then looks up a status that no
+      API would send, and crashes in five of the twelve columns:
+    </p>
+  </div>
+  <Output
+    file="samples/orders.txt"
+    to="✗ orders-table × unbreakable"
+    label="Disaster Gallery of the orders table"
+  />
+  <div class="prose">
+    <p>
+      The hint at the end is new. It says what to add, and which fields were replaced. The date needs no naming: the gallery now knows one when it sees it. In 2.3 this table
+      crashed on <code>createdAt</code> already.
+    </p>
+  </div>
+
+  <h2>One line names the codes</h2>
+  <div class="prose">
+    <p>
+      <code>keep</code> lists the fields to leave as they are:
+    </p>
+  </div>
+  <PageCode file="disaster-gallery/orders-keep.test.tsx" region="keep" />
+  <div class="prose">
+    <p>
+      Name only what people cannot write, such as a status, a currency or an amount kept as text. A
+      name or a title that crashes your table is a real bug, and <code>keep</code> would hide it.
+    </p>
+  </div>
+
+  <h2>Then it finds a real fault</h2>
+  <div class="prose">
+    <p>The five crashes are gone, and one finding is left:</p>
+  </div>
+  <Output file="samples/orders-keep.txt" label="Disaster Gallery of the orders table, with keep" />
+  <div class="prose">
+    <p>
+      <code>unbreakable</code> gave the customer a name of 60 letters without a space. The cell does
+      not wrap it, so the table is wider than the space it has. A long email address does the
+      same. Let the cell break it:
+    </p>
+  </div>
+  <PageCode file="disaster-gallery/orders-fixed.test.tsx" region="mend" />
+  <div class="prose">
+    <p>Now the test passes.</p>
+  </div>
+
+  <h2>What it cannot do</h2>
+  <div class="prose">
+    <ul>
+      <li>
+        <strong>It does not guess which fields hold codes.</strong> The hint comes only with a crash or
+        a broken image. If your table draws a grey badge for a status it does not know, it draws that
+        badge, and nothing tells you why.
+      </li>
+      <li>
+        <strong>It knows a date only by its form</strong>, the one that programs write: <code>2026-12-31</code> or <code
+          >2026-12-31T10:00:00Z</code
+        >. <code>31/12/2026</code> is replaced like any other text, unless you name its field.
+      </li>
+      <li>
+        <strong>It does not reach into nested objects.</strong> A long name in <code
+          >{"customer: { name: 'Ann Lee' }"}</code
+        > is never tried. Put the name in a field of the row itself to test it.
+      </li>
+      <li>
+        <strong>It does not run in jsdom</strong>, which has no layout. It needs a real browser, such as
+        the one that Vitest’s browser mode starts.
+      </li>
+    </ul>
+    <p>
+      <a href="/docs/disaster-gallery#what-happens-to-rows">What happens to rows</a> has all the rules.
+    </p>
+  </div>
+
+  <h2>Fewer false results with MUI and Mantine</h2>
+  <div class="prose">
+    <p>If you tried 2.3.0 on a component library, 2.3.2 and 2.3.3 have since mended this:</p>
+    <ul>
+      <li>Text sized in <code>rem</code> is tested at twice its size, as text in <code>em</code> was.</li>
+      <li>An avatar that shows initials when its photo fails passes.</li>
+      <li>An <code>id</code> that Mantine makes up for an element no longer changes the report from run to run.</li>
+      <li>
+        When the gallery makes 500 rows out of yours, their ids have the form of yours: <code>42</code> is
+        followed by <code>43</code>.
+      </li>
+    </ul>
+  </div>
+
+  <h2>How to upgrade</h2>
+  <Install command="npm install react-chaos@latest" />
+  <div class="prose">
+    <p>
+      Nothing in your code has to change. If a case of yours leaves out
+      <code>long-text</code> and others with <code>skip</code>, because of dates in its rows, you can take
+      that out. Findings may change in a few cases: <a href="/releases#v2.4.0"
+        >the release notes</a
+      > name them.
+    </p>
+    <p>
+      Found something? <a href="https://github.com/jchiatt/react-chaos/issues">Open an issue</a>.
+    </p>
+  </div>
+</Release>

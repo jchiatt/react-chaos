@@ -1,0 +1,10 @@
+Disaster gallery, seed "my-shop": 1 cases × 12 conditions. 10 clean, 1 broken, 0 unreached, 1 n/a. 1 finding. NOT OK
+
+case \ condition  base  long-text  unbreakable  pseudo  emoji  rtl  empty  null-data  huge-data  img-404  narrow  font-200
+orders-table      ✓     ✓          ✗1           ✓       ✓      ✓    ✓      ✓          ✓          —        ✓       ✓
+
+✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable
+
+✗ orders-table × unbreakable: escapes-container table: pokes 161px out of the 320px container
+    rows = "1 row"
+    replay ?gallery-seed=my-shop&gallery-case=orders-table&gallery-condition=unbreakable

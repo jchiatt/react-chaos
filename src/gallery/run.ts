@@ -1,7 +1,13 @@
 import { Component, createElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { CONDITION_IDS, planCell, type CellPlan } from './conditions';
+import {
+  CONDITION_IDS,
+  isTextual,
+  planCell,
+  rowFields,
+  type CellPlan,
+} from './conditions';
 import {
   allows,
   cssEscape,
@@ -161,6 +167,12 @@ export function resolveConditions(
       if (!Array.isArray(c.base[slot]) || !(c.base[slot] as unknown[]).length)
         problems.push(
           `Case "${c.id}": data slot "${slot}" needs a non-empty array in its base props.`,
+        );
+    const fields = rowFields(c);
+    for (const name of c.keep ?? [])
+      if (!fields.has(name))
+        problems.push(
+          `Case "${c.id}": keep names "${name}", but no row in its data slots has that field.`,
         );
   }
   return { conditions, problems };
@@ -586,6 +598,12 @@ async function check(
     }),
   );
 
+  // Other text in place of an image's address breaks the image.
+  const hint = findings.some(
+    (f) => (f.kind === 'crash' || f.kind === 'broken-image') && !f.inBase,
+  )
+    ? keepHint(plan)
+    : undefined;
   const cell: BaseCell = {
     case: plan.case.id,
     condition: plan.condition,
@@ -599,6 +617,7 @@ async function check(
     unreached,
     values: plan.values,
     ...(error ? { error } : {}),
+    ...(hint ? { hint } : {}),
     replay,
   };
   if (plan.condition === 'base')
@@ -611,6 +630,28 @@ async function check(
       keys: new Set(groups.keys()),
     };
   return cell;
+}
+
+/**
+ * How to leave a field of the rows alone, for someone who has not done so yet.
+ * A date in `keep` does not count: it would be left alone anyway.
+ */
+function keepHint({ case: c, condition }: CellPlan): string | undefined {
+  const replaced = [...rowFields(c)].flatMap(([name, text]) =>
+    text ? [name] : [],
+  );
+  const kept = replaced.some((name) => c.keep?.includes(name));
+  if (!isTextual(condition) || kept || !replaced.length) return undefined;
+  // Only a lone field goes into the example. With more, one may hold text that
+  // people write, and whoever copied them all would hide a real fault.
+  const [only] = replaced.length === 1 ? replaced : [];
+  const last = replaced.pop();
+  const names = replaced.length ? `${replaced.join(', ')} and ${last}` : last;
+  return [
+    `add keep: ['${only ?? 'fieldName'}'] to the case if ${only ?? 'a field'} holds codes, numbers or links.`,
+    `The text in ${names} was replaced.`,
+    'If the component breaks on text that people can write, mend it.',
+  ].join('\n');
 }
 
 /**
@@ -745,7 +786,7 @@ function reach(
     }
   }
 
-  for (const { slot, kind, values } of plan.expect) {
+  for (const { slot, kind, values, spare } of plan.expect) {
     if (values === null) continue;
     if (kind === 'image') {
       // Compare absolute URLs: currentSrc is absolute, a slot may be relative.
@@ -788,15 +829,17 @@ function reach(
     }
     if (kind === 'data') {
       // With every field of the rows null there is nothing to look for. If the
-      // base cell showed this slot's rows, the component does read them.
-      if (values.some((value) => appears(value))) shownRows.add(slot);
-      else if (values.length)
+      // base cell showed this slot's rows, the component does read them. That
+      // excuses no value that is still in the rows, and that base did show.
+      const wanted = values.length ? values : (spare ?? []);
+      if (wanted.some((value) => appears(value))) shownRows.add(slot);
+      else if (values.length || (wanted.length && base?.rows.has(slot)))
         unreached.push(
           `data slot "${slot}": none of its rows' text reached the screen`,
         );
       else if (!base?.rows.has(slot))
         unreached.push(
-          `data slot "${slot}": its rows hold no text or numbers to look for, so whether they rendered cannot be checked`,
+          `data slot "${slot}": its rows hold no text or numbers to look for${wanted.length ? ' (a date or a keep field may be shown in another form)' : ''}, so whether they rendered cannot be checked`,
         );
       continue;
     }

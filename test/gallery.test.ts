@@ -146,6 +146,79 @@ describe('the condition plan', () => {
     expect(new Set(many.map((row) => row.member_id)).size).toBe(500);
   });
 
+  const rowsUnder = (condition: ConditionId, rows: unknown[], keep: string[] = []) =>
+    planCell(defineCase(Table as never, { base: { rows }, data: ['rows'], keep } as never), condition, 's'); // prettier-ignore
+  const TEXT = ['long-text', 'unbreakable', 'pseudo', 'emoji', 'rtl'] as const;
+
+  test.each([
+    ['ids', { uid: 'u1', userUid: 'u1', userUID: 'u1', user_uid: 'u1', order_uuid: 'o1', orderUuid: 'o1', UUID: 'o1', rowGuid: 'g1' }],
+    ['a date', { on: '2026-12-31', AT: '2026-02-01' }],
+    ['a date and time', { a: '2026-12-31T10:00:00Z', b: '2026-12-31T10:00:00.123456+01:00', c: '2026-12-31T10:00', d: '2026-12-31T10:00:00-0600' }],
+    ['a date from a database', { a: '2026-12-31 10:00:00', b: '2026-12-31 10:00:00.5+00', c: '2026-12-31 10:00:00 UTC' }],
+    ['other machine forms', { a: '20261231T100000Z', b: 'Thu, 31 Dec 2026 10:00:00 GMT', c: '2026-12-31T10:00:00+01:00[Europe/Paris]' }],
+    ['String(date)', { a: 'Thu Dec 31 2026 10:00:00 GMT+0100 (Central European Standard Time)', b: 'Thu Dec 31 2026 10:00:00 GMT-0600' }],
+    ['a time, a month, a week', { opens: '09:30', closes: '18:00:00', month: '2026-12', week: '2026-W53' }],
+  ])('text conditions leave %s alone, whatever the field is called', (_, row) => {
+    for (const condition of TEXT)
+      expect(rowsUnder(condition, [{ ...row, title: 'Mug' }]).props.rows).toEqual([
+        { ...row, title: expect.not.stringMatching(/^Mug$/) },
+      ]);
+    // Alone, they leave nothing to test: a dash, not a pass. rtl still turns the container.
+    const applies = TEXT.filter((id) => rowsUnder(id, [row]).applies);
+    expect(applies).toEqual(['rtl']);
+    expect(rowsUnder('base', [{ ...row, title: 'Mug' }]).expect[0]!.values).toEqual(['Mug']);
+  }); // prettier-ignore
+
+  test.each([
+    'Shipped 2026-12-31', '2026-12-31 (late)', '2026-13-01', '2026-12-32', '2019-20', '1984', '31/12/2026',
+    'Dec 31, 2026', 'Thu, 31 Dec 2026', 'Thu Dec 31 2026', '9:30', '25:00', '09:30 to 18:00', '20261231', 'paid', 'EUR', '129.00', 'fluid',
+  ])('text that is no machine-written date is replaced: %s', (text) => {
+    for (const condition of TEXT) {
+      const plan = rowsUnder(condition, [{ fluid: text, status: text }]);
+      const [row] = plan.props.rows as Record<string, string>[];
+      expect(row!.fluid).not.toBe(text);
+      expect(row!.status).not.toBe(text);
+      const [plain] = rowsUnder(condition, [text]).props.rows as string[];
+      expect(plain).not.toBe(text);
+    }
+    expect(rowsUnder('pseudo', ['2026-12-31']).props.rows).toEqual(['2026-12-31']);
+  }); // prettier-ignore
+
+  test('a seed gives a title the string it gave before 2.4, beside a uid, a date and a code', () => {
+    // Printed by 2.3.3.
+    const rows = [{ uid: 'u1', at: '2026-12-31', status: 'paid', title: 'Mug' }]; // prettier-ignore
+    const title = (keep: string[]) =>
+      (rowsUnder('long-text', rows, keep).props.rows as typeof rows)[0]!.title;
+    for (const keep of [[], ['status']])
+      expect(title(keep)).toMatch(/^Unfortunately we could not process/);
+    // And so for rows that are plain strings.
+    const plain = (first: string) =>
+      (rowsUnder('long-text', [first, 'Not scheduled']).props.rows as string[])[1]; // prettier-ignore
+    expect(plain('2026-12-31')).toBe(plain('2026-12-3x'));
+  });
+
+  test('keep names fields whose text is left alone, and changes nothing else', () => {
+    const rows = [
+      { id: 1, status: 'paid', title: 'Mug', currency: 'EUR' },
+      { id: 2, status: 'due', title: 'Bowl', currency: 'USD' },
+    ];
+    for (const condition of TEXT) {
+      const all = rowsUnder(condition, rows).props.rows as typeof rows;
+      const some = rowsUnder(condition, rows, ['status', 'currency']);
+      expect(some.props.rows).toEqual(
+        rows.map((row, i) => ({ ...row, title: all[i]!.title })),
+      );
+      expect(some.expect[0]!.values).toEqual(all.map((row) => row.title));
+    }
+    const codes = rows.map(({ id, status }) => ({ id, status }));
+    expect(rowsUnder('emoji', codes, ['status']).applies).toBe(false);
+    // null is what an API really sends, so it still comes.
+    expect(rowsUnder('null-data', codes, ['status']).props.rows).toEqual([
+      { id: 1, status: 'paid' },
+      { id: 2, status: null },
+    ]);
+  });
+
   test('null-data nulls half of every field, keeping ids', () => {
     const nulled = planCell(table, 'null-data', 's').props.rows as Record<
       string,
@@ -440,7 +513,11 @@ describe('cases', () => {
           { children: 'Save' },
           {
             storyName: 'Long label',
-            parameters: { chaos: { gallery: { width: 120, skip: ['rtl'] } } },
+            parameters: {
+              chaos: {
+                gallery: { width: 120, skip: ['rtl'], keep: ['status'] },
+              },
+            },
           },
         ),
         Hidden: story(
@@ -451,6 +528,7 @@ describe('cases', () => {
       },
       { prefix: 'kiln/' },
     );
+    expect(cases.map(({ keep }) => keep)).toEqual([[], ['status']]);
     expect(
       cases.map(({ id, name, text, width, skip }) => ({
         id,
@@ -488,6 +566,29 @@ describe('the report', () => {
       'Unknown condition "wat".',
       'The gallery has no cases.',
     ]);
+  });
+
+  test('a name in keep that no row has is a problem, and one that changes nothing is not', () => {
+    const rows = [
+      { id: 1, status: null, total: 3, at: '2026-12-31', customer: {} },
+      { id: 2, status: 'paid', total: 4, at: '2026-12-31', customer: {} },
+    ];
+    const problems = (keep: string[], data = ['rows']) =>
+      resolveConditions([defineCase(Table as never, { id: 'orders', base: { rows }, data, keep } as never)], [])
+        .problems; // prettier-ignore
+    expect(problems(['status'])).toEqual([]);
+    expect(problems(['statsu', 'rows'])).toEqual([
+      'Case "orders": keep names "statsu", but no row in its data slots has that field.',
+      'Case "orders": keep names "rows", but no row in its data slots has that field.',
+    ]);
+    expect(problems(['id', 'total', 'at', 'customer'])).toEqual([]);
+    expect(problems(['status'], [])).toHaveLength(1);
+  });
+
+  test('a case made by hand, without keep, still works', () => {
+    const { keep: _, ...old } = table;
+    expect(resolveConditions([old], []).problems).toEqual([]);
+    expect(planCell(old, 'emoji', 's').applies).toBe(true);
   });
 
   test('replay links round-trip through the URL', () => {
@@ -591,6 +692,17 @@ describe('the report', () => {
         '? button × font-200: text did not grow. Not counted as a pass.',
       ].join('\n'),
     );
+
+    // A hint keeps its sentences apart, and is no wider than a table is.
+    const fields = Array.from({ length: 25 }, (_, i) => `address_line_${i}`);
+    const replaced = `The text in ${fields.join(', ')} was replaced.`;
+    report.cells[1]!.hint = `add keep: ['fieldName'].\n${replaced}`;
+    const printed = formatGallery(report).split('\n');
+    const at = printed.indexOf("    hint: add keep: ['fieldName'].");
+    const rest = printed.slice(at + 1, printed.indexOf('', at));
+    expect(rest.map((line) => line.trim()).join(' ')).toBe(replaced);
+    expect(rest.length).toBeGreaterThan(3);
+    for (const line of rest) expect(line).toMatch(/^ {10}\S.{0,85}$/);
   });
 
   test('a clean report is OK', () => {

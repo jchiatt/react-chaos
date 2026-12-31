@@ -148,15 +148,15 @@ That report as text.
 
 It needs a real browser and `react-dom`, a peer dependency of this import only. [The guide](/docs/disaster-gallery) has the options, the conditions and the kinds of finding.
 
-| Export                            | Does                                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------------------- |
-| `defineCase(Component, spec)`     | Describes one component: its `base` props, and which hold `text`, `images` or `data`. |
-| `fromStories(stories)`            | Makes cases from composed Storybook stories.                                          |
-| `runGallery(cases, options)`      | Runs every case under every condition, and resolves to a report.                      |
-| `formatGallery(report)`           | The report as text.                                                                   |
-| `<Gallery cases axe seed title>`  | The same checks live on a page.                                                       |
-| `readGalleryReplayFromLocation()` | What a replay link asks for: `seed`, `case` and `condition`.                          |
-| `CONDITIONS`                      | The twelve conditions, with a description of each.                                    |
+| Export                            | Does                                                                                                                                                                                    |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defineCase(Component, spec)`     | Describes one component: its `base` props, and which hold `text`, `images` or `data`. [`keep`](/docs/disaster-gallery#rows-from-your-api) names the fields of its rows that hold codes. |
+| `fromStories(stories)`            | Makes cases from composed Storybook stories.                                                                                                                                            |
+| `runGallery(cases, options)`      | Runs every case under every condition, and resolves to a report.                                                                                                                        |
+| `formatGallery(report)`           | The report as text.                                                                                                                                                                     |
+| `<Gallery cases axe seed title>`  | The same checks live on a page.                                                                                                                                                         |
+| `readGalleryReplayFromLocation()` | What a replay link asks for: `seed`, `case` and `condition`.                                                                                                                            |
+| `CONDITIONS`                      | The twelve conditions, with a description of each.                                                                                                                                      |
 
 ## `react-chaos/forms`
 

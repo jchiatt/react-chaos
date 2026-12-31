@@ -6,6 +6,13 @@ declare const MembersTable: (props: {
   caption: string;
   rows: Array<{ id: number; name: string; email: string }>;
 }) => ReactNode;
+interface Order {
+  id: number;
+  title: string;
+  createdAt: string;
+  status: string;
+}
+declare const OrdersTable: (props: { rows: Order[] }) => ReactNode;
 
 // #region cases
 import { defineCase } from 'react-chaos/gallery';
@@ -31,3 +38,21 @@ export const cases = [
   }),
 ];
 // #endregion cases
+
+export const orders =
+  // #region keep
+  defineCase(OrdersTable, {
+    base: {
+      rows: [
+        {
+          id: 7,
+          title: 'Tidal mug',
+          createdAt: '2026-12-31T10:00:00Z',
+          status: 'paid',
+        },
+      ],
+    },
+    data: ['rows'],
+    keep: ['status'],
+  });
+// #endregion keep

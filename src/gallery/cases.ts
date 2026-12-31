@@ -4,6 +4,17 @@ import type { ConditionId, GalleryCase } from './types';
 type StringKey<P> = Extract<keyof P, string>;
 /** Infers `P` from the component alone, so `base` cannot narrow it (TypeScript's `NoInfer`, for older compilers). */
 type NoInfer<T> = [T][T extends unknown ? 0 : never];
+/** The names of the fields in the rows of a prop, or any name when the rows' type does not say. */
+type RowField<T> =
+  T extends Iterable<infer Row>
+    ? unknown extends Row
+      ? string
+      : Row extends object
+        ? [keyof Row] extends [never]
+          ? string
+          : StringKey<Row>
+        : never
+    : never;
 
 export interface CaseSpec<P> {
   /** The props that render the component normally. */
@@ -16,8 +27,15 @@ export interface CaseSpec<P> {
   text?: readonly StringKey<P>[] | undefined;
   /** Props that hold an image URL and get one that fails. */
   images?: readonly StringKey<P>[] | undefined;
-  /** Props that hold an array of rows: empty, fields null, 500 rows. */
+  /** Props that hold an array of rows: empty, fields null, 500 rows, and hostile strings for their text. */
   data?: readonly StringKey<P>[] | undefined;
+  /**
+   * Fields of those rows that hold a code or a number and not words, such as
+   * `['status', 'currency']`: no condition writes other text in them. Ids,
+   * fields named like a URL, and ISO dates need no naming. `null-data` still
+   * sets a field named here to `null`.
+   */
+  keep?: readonly RowField<P[keyof P]>[] | undefined;
   /** The container's width in CSS pixels. Default 320. */
   width?: number | undefined;
   /** Conditions that make no sense for this case. */
@@ -46,6 +64,7 @@ export function defineCase<P extends object>(
     text: [...(spec.text ?? [])],
     images: [...(spec.images ?? [])],
     data: [...(spec.data ?? [])],
+    keep: [...(spec.keep ?? [])],
     width: spec.width ?? 320,
     skip: [...(spec.skip ?? [])],
   };
@@ -56,6 +75,8 @@ export interface StorySlots {
   text?: readonly string[] | undefined;
   images?: readonly string[] | undefined;
   data?: readonly string[] | undefined;
+  /** Fields of the rows in `data` that hold a code or a number, such as `['status']`: their text is left as it is. */
+  keep?: readonly string[] | undefined;
   width?: number | undefined;
   skip?: readonly ConditionId[] | undefined;
   /** Leaves the story out of the gallery. */
@@ -101,6 +122,7 @@ export function fromStories(
       text: [...(own.text ?? options.text ?? inferred.text)],
       images: [...(own.images ?? options.images ?? inferred.images)],
       data: [...(own.data ?? options.data ?? inferred.data)],
+      keep: [...(own.keep ?? options.keep ?? [])],
       width: own.width ?? options.width ?? 320,
       skip: [...(own.skip ?? options.skip ?? [])],
     });
