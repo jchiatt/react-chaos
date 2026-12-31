@@ -1,5 +1,15 @@
 [
   {
+    "release": "2.4.0",
+    "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.4.0/react-chaos-2-4.mp4",
+    "file": "react-chaos-2-4.mp4",
+    "bytes": 13711378,
+    "sha256": "32494faa52772fc1b287b630aa51115ed083f80199129dfe78a96a19223e1db1",
+    "caption": "A table whose crash hides a real fault",
+    "length": "1:41",
+    "spokenLength": "a minute and forty seconds"
+  },
+  {
     "release": "2.3.0",
     "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.3.0/react-chaos-2-3.mp4",
     "file": "react-chaos-2-3.mp4",

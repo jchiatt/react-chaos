@@ -40,8 +40,8 @@ import Release from '../../layouts/Release.astro';
   <div class="prose">
     <p>
       The test fails, and the table is not to blame. The gallery replaces the text in the row, to see
-      whether the table can take it. It cannot tell that <code>paid</code> is a code and
-      <code>Ann Lee</code> is a name, so it replaces both. The table then looks up a status that no
+      whether the table can take it. It cannot tell that <code>paid</code> is a code and <code
+        >Ann Lee</code> is a name, so it replaces both. The table then looks up a status that no
       API would send, and crashes in five of the twelve columns:
     </p>
   </div>
@@ -85,7 +85,12 @@ import Release from '../../layouts/Release.astro';
   </div>
   <PageCode file="disaster-gallery/orders-fixed.test.tsx" region="mend" />
   <div class="prose">
-    <p>Now the test passes.</p>
+    <p>
+      Now the test passes. In a table with many columns, this line can also break a short name into
+      pieces on a phone, and the gallery does not report that. Then give the cell a <code
+        >minWidth</code>, such as <code>'6em'</code>, and put the table in a box with <code
+        >overflowX: 'auto'</code>.
+    </p>
   </div>
 
   <h2>What it cannot do</h2>
@@ -134,8 +139,8 @@ import Release from '../../layouts/Release.astro';
   <Install command="npm install react-chaos@latest" />
   <div class="prose">
     <p>
-      Nothing in your code has to change. If a case of yours leaves out
-      <code>long-text</code> and others with <code>skip</code>, because of dates in its rows, you can take
+      Nothing in your code has to change. If a case of yours leaves out <code
+        >long-text</code> and others with <code>skip</code>, because of dates in its rows, you can take
       that out. Findings may change in a few cases: <a href="/releases#v2.4.0"
         >the release notes</a
       > name them.
