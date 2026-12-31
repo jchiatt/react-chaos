@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.3.2
+
+Two fixes for the Disaster Gallery. Both came from trying it on MUI, Ant Design and Mantine, where too many cells were marked `?`, which means that the cell proves nothing.
+
+### Text sized in `rem` is tested at twice the size
+
+`font-200` doubled the font size of the component's container. Text in `em` and `%` follows that. Text in `rem` follows the page's root element, so it stayed as it was, and its cell was `?`. Most component libraries and Tailwind use `rem`.
+
+Now `rem` grows too, and spacing in `rem` with it, as it does for a reader who chose a larger font in the browser's settings. You do not need an option or a wrapper. ([#88](https://github.com/jchiatt/react-chaos/issues/88))
+
+This works in `<Gallery>` as well, and the page around it does not move. Text in `px` is still `?`, because a reader's setting does not enlarge it either.
+
+### An avatar that shows initials passes `img-404`
+
+If an avatar's name is only in the photo's `alt`, it goes when the photo fails. The cell was `?` for that, even with initials in the photo's place. Now it is clean. If other text goes with the photo, or the cell is left blank, it is still `?`. ([#89](https://github.com/jchiatt/react-chaos/issues/89))
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change, but **`font-200` may now fail a test that passed**:
+
+- A component with text in `em` and spacing or widths in `rem` was tested with larger text in spacing that had not grown. Now both grow, so its text may be cut off or its box may poke out. That is what a reader with a larger font sees. The other way round, a box in `rem` that was too small for its text may now fit.
+- A component with text in `rem` was `?`, and now gets a real result.
+
+If you pass `axe`, a contrast finding may disappear under `font-200`. WCAG asks for less contrast in large text, and text in `rem` is now large there. The finding stays in the other columns.
+
+If you had put `skip: ['font-200']` on components with `rem` text, you can take it out. The workaround from #88 gives the same results as before, and you can take that out too.
+
+If you compare the printed report with a saved one, the message for text that did not grow has changed: it now says that `rem` grows.
+
 ## 2.3.1
 
 `runBadResponses` could say `OK` when it should not. It mounts your page once for each bad response. If a cache outside the page kept what one response left, the page did not start afresh for the next one. So a page that shows nothing while it loads could pass.

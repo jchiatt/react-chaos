@@ -5,6 +5,7 @@ import { CONDITION_IDS, planCell, type CellPlan } from './conditions';
 import {
   allows,
   detectLayout,
+  generatedTexts,
   normalize,
   relativeRect,
   selectorOf,
@@ -14,12 +15,14 @@ import {
   type Detected,
 } from './detect';
 import { replayQuery } from './location';
+import { isOwnChange, WATCHED, zoomText, type TextZoom } from './textZoom';
 import type {
   ConditionId,
   GalleryCase,
   GalleryCell,
   GalleryFinding,
   GalleryOptions,
+  GalleryRect,
   GalleryReport,
 } from './types';
 
@@ -50,8 +53,19 @@ export interface BaseInfo {
   keys: Set<string>;
   /** Image slots the base cell rendered as an <img> with its URL, so the prop is wired. */
   images: Set<string>;
+  /** What the base cell showed only in the `alt` of an image slot's <img>. */
+  inAlt: InAlt;
   /** Data slots whose rows the base cell showed, so the prop is wired. */
   rows: Set<string>;
+}
+
+interface InAlt {
+  /** Text slots whose value was nowhere else. */
+  slots: Set<string>;
+  /** The text that the cell drew, also from CSS. */
+  texts: string[];
+  /** Its other titles, labels and form values. */
+  attributes: string[];
 }
 
 /**
@@ -222,7 +236,6 @@ export async function mountCell(
     width: `${plan.width}px`,
     padding: '0',
     margin: '0',
-    ...(plan.fontScale !== 1 ? { fontSize: `${plan.fontScale * 100}%` } : {}),
   });
   if (plan.dir) container.dir = plan.dir;
 
@@ -242,8 +255,10 @@ export async function mountCell(
       images.diverted.add(absoluteUrl(src, doc));
   };
   let root: Root | undefined;
+  let zoom: TextZoom | undefined;
   const dispose = () => {
     container.removeEventListener('error', onImageError, true);
+    zoom?.remove();
     root?.unmount();
     root = undefined;
     container.remove();
@@ -252,30 +267,39 @@ export async function mountCell(
   try {
     container.addEventListener('error', onImageError, true);
     host.appendChild(container);
+    if (plan.fontScale !== 1 && hasLayout(container))
+      zoom = zoomText(container, plan.fontScale);
     const info = { case: plan.case.id, condition: plan.condition };
-    let node: ReactNode = createElement(plan.case.component, plan.props);
-    if (options.wrap) node = options.wrap(node, info);
-    const mounted = (root = createRoot(container, {
-      // React 19 reports caught errors here; the boundary records them.
-      onCaughtError: () => {},
-    } as Parameters<typeof createRoot>[1]));
-    // console.error is intercepted only while the cell mounts, which is
-    // synchronous (render, layout effects and the effects of this sync
-    // render), so nothing else on the page can log into it, and it is
-    // restored before any await.
-    const originalError = console.error;
-    console.error = (...args: unknown[]) => {
-      logged.push(formatConsole(args));
+    const mount = () => {
+      let node: ReactNode = createElement(plan.case.component, plan.props);
+      if (options.wrap) node = options.wrap(node, info);
+      const mounted = (root = createRoot(container, {
+        // React 19 reports caught errors here; the boundary records them.
+        onCaughtError: () => {},
+      } as Parameters<typeof createRoot>[1]));
+      // console.error is intercepted only while the cell mounts, which is
+      // synchronous (render, layout effects and the effects of this sync
+      // render), so nothing else on the page can log into it, and it is
+      // restored before any await.
+      const originalError = console.error;
+      console.error = (...args: unknown[]) => {
+        logged.push(formatConsole(args));
+      };
+      try {
+        flushSync(() => {
+          mounted.render(
+            createElement(
+              CellBoundary,
+              { onError: (e) => errors.push(e) },
+              node,
+            ),
+          );
+        });
+      } finally {
+        console.error = originalError;
+      }
     };
-    try {
-      flushSync(() => {
-        mounted.render(
-          createElement(CellBoundary, { onError: (e) => errors.push(e) }, node),
-        );
-      });
-    } finally {
-      console.error = originalError;
-    }
+    within(zoom, mount);
     const settled = await settle(
       container,
       options.quietMs ?? 50,
@@ -287,7 +311,9 @@ export async function mountCell(
       logged,
       images,
       settled,
+      zoom,
     });
+    zoom?.relax();
     return { cell, unmount: dispose };
   } catch (error) {
     dispose();
@@ -312,16 +338,12 @@ async function settle(
   const start = performance.now();
   let last = start;
   let mutations = 0;
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver((records) => {
+    if (!records.some(isOwnChange)) return;
     last = performance.now();
     mutations++;
   });
-  observer.observe(container, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    characterData: true,
-  });
+  observer.observe(container, WATCHED);
   const pending = (now: number) => {
     const waiting: string[] = [];
     const fonts = container.ownerDocument.fonts;
@@ -379,6 +401,17 @@ interface Recorded {
   logged: string[];
   images: ImageEvidence;
   settled: Settled;
+  zoom: TextZoom | undefined;
+}
+
+/** Runs `task` with the page's root enlarged, if the cell is zoomed. */
+function within(zoom: TextZoom | undefined, task: () => void): void {
+  if (zoom) zoom.at(task);
+  else task();
+}
+
+function hasLayout(container: HTMLElement): boolean {
+  return container.getBoundingClientRect().width > 0;
 }
 
 async function check(
@@ -387,13 +420,17 @@ async function check(
   recorded: Recorded,
 ): Promise<BaseCell> {
   const { plan, seed, options, base } = run;
+  const { zoom } = recorded;
   const replay = replayQuery(seed, plan.case.id, plan.condition);
   const detected: Detected[] = [];
   const unreached: string[] = [];
   const shownRows = new Set<string>();
+  const inAlt: InAlt = { slots: new Set(), texts: [], attributes: [] };
+  let sizes: BaseInfo['sizes'] = [];
+  const rects = new Map<Detected, GalleryRect>();
   let error: string | undefined;
 
-  const laidOut = container.getBoundingClientRect().width > 0;
+  const laidOut = hasLayout(container);
   if (!laidOut) {
     unreached.push(NO_LAYOUT);
   } else if (recorded.errors.length) {
@@ -413,10 +450,20 @@ async function check(
       unreached.push(
         `did not settle within ${recorded.settled.timeoutMs} ms (${recorded.settled.waiting.join(', ')}), so the layout measured may not be the final one; raise timeoutMs or fix what never finishes`,
       );
-    detected.push(...detectLayout(container));
-    detected.push(
-      ...reach(plan, container, recorded.images, unreached, shownRows, base),
-    );
+    within(zoom, () => {
+      detected.push(...detectLayout(container));
+      detected.push(
+        ...reach(plan, container, recorded.images, unreached, {
+          base,
+          shownRows,
+          inAlt,
+        }),
+      );
+      if (plan.condition === 'base' || plan.condition === 'font-200')
+        sizes = textSizes(container);
+      for (const d of detected)
+        rects.set(d, relativeRect(container, d.element, d.box));
+    });
     if (recorded.logged.length)
       detected.push({
         kind: 'console-error',
@@ -429,15 +476,13 @@ async function check(
     if (options.axe) detected.push(...(await runAxe(options, container)));
   }
 
-  const sizes =
-    laidOut && !error && plan.condition === 'base' ? textSizes(container) : [];
   if (
     plan.condition === 'font-200' &&
     laidOut &&
     !error &&
     base?.sizes.length
   ) {
-    const reason = fontDidNotGrow(base.sizes, textSizes(container));
+    const reason = fontDidNotGrow(base.sizes, sizes);
     if (reason) unreached.push(reason);
   }
 
@@ -461,7 +506,7 @@ async function check(
       condition: plan.condition,
       kind: d.kind,
       selector,
-      rect: relativeRect(container, d.element, d.box),
+      rect: rects.get(d) ?? relativeRect(container, d.element, d.box),
       detail:
         count > 1 ? `${d.detail} (and ${count - 1} more like it)` : d.detail,
       ...(d.rule ? { rule: d.rule } : {}),
@@ -490,6 +535,7 @@ async function check(
       sizes,
       images:
         laidOut && !error ? renderedImageSlots(plan, container) : new Set(),
+      inAlt,
       rows: shownRows,
       keys: new Set(groups.keys()),
     };
@@ -497,8 +543,8 @@ async function check(
 }
 
 /**
- * Compares text run by run with the base cell: font-200 doubles the
- * container's font size, so text sized in px or rem cannot grow. Returns the
+ * Compares text run by run with the base cell: font-200 doubles the root's
+ * and the container's font size, so text sized in px cannot grow. Returns the
  * reason the cell proves nothing, or undefined when every piece grew.
  */
 function fontDidNotGrow(
@@ -524,7 +570,7 @@ function fontDidNotGrow(
     before.length === after.length
       ? `${pairs.length === 1 ? 'The text' : `${stuck.length} of ${pairs.length} pieces of text`} did not grow: “${b.text}” ${a.size === b.size ? `stayed ${b.size}px` : `went from ${b.size}px to ${a.size}px`}${stuck.length > 1 ? ` (and ${stuck.length - 1} more)` : ''}`
       : `the largest text did not grow (${b.size}px → ${a.size}px)`;
-  return `${what}. font-200 doubles the container's font size, so only text sized in em or % grows; size it in em, or skip font-200 for this case`;
+  return `${what}. font-200 doubles the font size of the page's root and of the container, so only text sized in rem, em or % grows, as with a reader's own font size setting; size it in rem or em, or skip font-200 for this case`;
 }
 
 /** Image slots whose URL an <img> in the container is actually showing. */
@@ -586,28 +632,47 @@ function findingKey(
  * user-facing attribute (`title`, `aria-label`, `alt`, `placeholder`) of a
  * rendered element, or as a form value. Hidden elements do not count. Text
  * cut short in JavaScript ("Maximiliana Wolf…") with no full text anywhere
- * is a `truncated` finding.
+ * is a `truncated` finding. For the base cell it also fills `into`, which the
+ * case's other cells are compared with.
  */
 function reach(
   plan: CellPlan,
   container: HTMLElement,
   seen: ImageEvidence,
   unreached: string[],
-  shownRows: Set<string>,
-  base: CellRun['base'],
+  into: { base: CellRun['base']; shownRows: Set<string>; inAlt: InAlt },
 ): Detected[] {
+  const { base, shownRows, inAlt } = into;
   const found: Detected[] = [];
   const evidence = visibleEvidence(container);
   // "Maximiliana …" and "Maximiliana…" are the same cut.
   const tidy = (text: string) => text.replace(/\s+(…|\.\.\.)/g, '$1');
   const shown = [tidy(evidence.text), tidy(evidence.spaced)];
-  const appears = (value: string) => {
+  const appears = (value: string, attributes = evidence.attributes) => {
     const v = normalize(value);
     return (
       shown.some((text) => text.includes(v)) ||
-      evidence.attributes.some((a) => a.includes(v))
+      attributes.some((a) => a.includes(v))
     );
   };
+  if (plan.condition === 'base') {
+    const { attributes } = visibleEvidence(
+      container,
+      slotImages(plan, container),
+    );
+    for (const { slot, kind, values } of plan.expect)
+      if (
+        kind === 'text' &&
+        values?.length &&
+        appears(values[0]!) &&
+        !appears(values[0]!, attributes)
+      )
+        inAlt.slots.add(slot);
+    if (inAlt.slots.size) {
+      inAlt.texts = [...evidence.pieces, ...generatedTexts(container)];
+      inAlt.attributes = attributes;
+    }
+  }
 
   for (const { slot, kind, values } of plan.expect) {
     if (values === null) continue;
@@ -653,7 +718,7 @@ function reach(
     if (kind === 'data') {
       // With every field of the rows null there is nothing to look for. If the
       // base cell showed this slot's rows, the component does read them.
-      if (values.some(appears)) shownRows.add(slot);
+      if (values.some((value) => appears(value))) shownRows.add(slot);
       else if (values.length)
         unreached.push(
           `data slot "${slot}": none of its rows' text reached the screen`,
@@ -679,9 +744,48 @@ function reach(
       });
       continue;
     }
+    if (
+      plan.condition === 'img-404' &&
+      base?.inAlt.slots.has(slot) &&
+      evidence.drawn &&
+      // Apart: a title that is now only an icon's label is no longer to be seen.
+      containsAll(
+        [...evidence.pieces, ...generatedTexts(container)],
+        base.inAlt.texts,
+      ) &&
+      containsAll(evidence.attributes, base.inAlt.attributes)
+    )
+      continue; // it went with the image, and nothing else did
     unreached.push(`text slot "${slot}" never showed its value`);
   }
   return found;
+}
+
+/** The <img> elements that show an image slot, loaded or not. */
+function slotImages(plan: CellPlan, container: HTMLElement): Set<Element> {
+  const doc = container.ownerDocument;
+  const urls = new Set(
+    plan.expect.flatMap(({ kind, values }) =>
+      kind === 'image' && values ? [absoluteUrl(values[0]!, doc)] : [],
+    ),
+  );
+  return new Set(
+    Array.from(container.querySelectorAll('img')).filter((img) =>
+      [img.currentSrc, img.getAttribute('src')].some(
+        (url) => url && urls.has(absoluteUrl(url, doc)),
+      ),
+    ),
+  );
+}
+
+/** Whether every item of `wanted` is in `items`, as often as it is wanted. */
+function containsAll(items: string[], wanted: string[]): boolean {
+  const left = [...items];
+  return wanted.every((item) => {
+    const at = left.indexOf(item);
+    if (at >= 0) left.splice(at, 1);
+    return at >= 0;
+  });
 }
 
 /** The prefix of `value` (8+ characters) that is on screen followed by an ellipsis, if any. */

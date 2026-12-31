@@ -43,7 +43,7 @@ export const CONDITIONS: readonly ConditionInfo[] = [
   {
     id: 'font-200',
     label: 'font 200%',
-    description: 'The container’s font size doubled, like browser text zoom.',
+    description: 'Text twice the size, as for a reader who set a larger font.',
   },
 ] as const; // prettier-ignore
 

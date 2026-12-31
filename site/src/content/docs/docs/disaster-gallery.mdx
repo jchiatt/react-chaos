@@ -83,7 +83,7 @@ The badge fails contrast in its normal state, so it counts once, under `base`. T
 | `huge-data`   | 500 rows.                                                                                                                            |
 | `img-404`     | Images that do not load.                                                                                                             |
 | `narrow`      | Half the width, at most 320 px.                                                                                                      |
-| `font-200`    | Text twice the size.                                                                                                                 |
+| `font-200`    | Text twice the size, as for a reader who chose a larger font in the browser's settings. Text in `px` cannot grow.                    |
 
 A dash in the report means a condition does not apply, such as an image condition for a component with no image. The seed picks which long string each slot gets, so the same seed gives the same content. In the same browser with the same fonts, it also finds the same things.
 
@@ -125,10 +125,12 @@ A cell marked `?` is unreached. The value never [got to the screen](#what-counts
 
 - **It cannot run in jsdom**, which has no layout. It says so and does not pass.
 - **Widths depend on fonts.** Bundle the font your components use, and run it in one browser build, or a finding on the edge can differ from machine to machine.
-- **`font-200` only reaches text sized in `em` or `%`.** Text in `px` or `rem` cannot grow this way, and its cell is unreached.
+- **`font-200` cannot enlarge text sized in `px`.** A reader's own font size setting does not enlarge it either. Its cell is unreached. Text in `rem`, `em` and `%` grows.
+- **Media queries do not change under `font-200`.** For a reader with a larger font, those in `em` or `rem` would.
+- **It reports only what axe calls a violation.** axe leaves some checks undecided, such as contrast where elements overlap, and the gallery does not show those.
 - **It does not emulate forced colours or slow images**, and does not measure layout shift. A page cannot do that to itself. It takes a hook in the browser.
 - **React warns once for each component on a page.** Run it on a fresh page to be sure of every `console-error`. Vitest gives each test file its own.
-- **`<Gallery>` measures each cell where it stands.** The page around it must not cut it off or cover it while it runs.
+- **`<Gallery>` measures each cell where it stands.** The page around it must not cut it off or cover it while it runs. It judges a cell once. If you change the width of the window later, the components follow and the verdicts do not. Reload the page to run the gallery again at the new width.
 - **It does not know what looks good.** It finds what is cut off, on top of something else, or gone.
 
 ## How a cell is judged
@@ -151,7 +153,7 @@ A condition that would change nothing does not apply, and gets a dash. That goes
 - **`empty`** gives `''` for text and `[]` for rows.
 - **`pseudo`** turns `Save draft` into `[Şȧȧṽḗḗ ḓřȧȧƒŧ]`.
 - **`img-404`** uses an image that cannot be decoded, so it fails at once and without a network.
-- **`font-200`** doubles the font size of the container, and compares each piece of text with the same piece in the `base` cell. Text that did not grow makes the cell unreached, and the report names it.
+- **`font-200`** doubles the font size of the page's root element, which `rem` follows, and of the container, which `em` and `%` follow. Spacing in those units grows as well. The root is only larger for the moments in which the cell is rendered and measured. It is put back before the browser paints, so the page around a `<Gallery>` does not move. Then the gallery compares each piece of text with the same piece in the `base` cell. Text that did not grow makes the cell unreached, and the report names it.
 
 ### What counts as on the screen
 
@@ -162,6 +164,8 @@ A cell is only judged if the awkward value got there. That catches a misspelt sl
 - an image address that the browser really used. If it took another one from `srcset`, the image was never tried.
 
 Hidden elements do not count.
+
+There is one exception. In an avatar, the name may be nowhere but in the photo's `alt`. When the photo fails under `img-404`, the name may go with it, as it does when initials take the photo's place. Everything else that the `base` cell showed must still be there. If CSS writes words with `content`, or labels an icon there, that whole `content` must stay as it was. A label counts even if the same words are elsewhere, so an icon that goes with the photo may leave the cell unreached. If other text goes too, or the cell is left blank, it is unreached. So it is if all that is left is another image, because the gallery does not look at what is in one. An icon in SVG counts.
 
 A cell has settled when its fonts and images have loaded and nothing in it has changed for `quietMs`. If that takes longer than `timeoutMs`, the cell is unreached, because the layout it measured may not be the last one.
 
