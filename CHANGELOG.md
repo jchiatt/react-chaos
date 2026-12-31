@@ -1,5 +1,42 @@
 # Changelog
 
+## 2.4.0
+
+You can now give the Disaster Gallery a row just as your API sends it, with its dates and status codes. What it then finds is wrong with your component, and not with the text that the gallery wrote over `paid`.
+
+### The gallery leaves dates and codes in your rows alone
+
+The text conditions of the Disaster Gallery (`long-text`, `unbreakable`, `pseudo`, `emoji` and `rtl`) replace the text in your sample rows. They also replaced `2026-12-31T10:00:00Z` and `paid`. So a list that formats a date, or looks up the colour of a status, crashed in five columns, and the report said that your component was broken when it was not. ([#95](https://github.com/jchiatt/react-chaos/issues/95))
+
+- **Dates and times stay as they are**, whatever the field is called, if they are written as programs write them: `2026-12-31`, `2026-12-31T10:00:00Z`, `2026-12-31 10:00:00+00`, `09:30`. You do not have to do anything. A date inside a sentence is still text.
+- **You name the fields that hold codes**, with `keep` on the case, or in a story's `parameters.chaos.gallery`:
+
+  ```tsx
+  defineCase(OrdersTable, {
+    base: { rows },
+    data: ['rows'],
+    keep: ['status', 'currency'],
+  });
+  ```
+
+  The gallery does not guess, because `paid` is a code and `mug` is a title. A name that no row has is a problem in the report, and a type error if your rows have a type. Naming a date or an id as well does no harm.
+
+- **A crash tells you about `keep`.** If a text condition crashes a component or breaks an image in it, and `keep` names none of the text it replaced, the report has a hint. It says what to add to the case, and lists the fields that were replaced. In the data it is the cell's `hint`.
+- **`uid`, and names such as `user_uuid` and `orderUuid` count as ids.** They are kept, and each of the 500 rows gets its own.
+
+Titles, names and all other text are replaced as before. [The guide](https://reactchaos.dev/docs/disaster-gallery#rows-from-your-api) shows how to use it with rows from an API.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change.
+
+- Crashes and other findings go away if they came only from a date that was replaced, or from an id with one of the new names. If you had put `skip` on a case for that, you can take it out.
+- Sometimes a crash on a date hid another one behind it, such as on a status. You now see that one.
+- A cell becomes a dash if its rows hold no text but such dates and ids, because the condition would change nothing.
+- `null-data` no longer sets `uid` and the other new ids to `null`, and does still set dates and `keep` fields to `null`.
+- The gallery no longer looks for a date on the screen when a row has other text or a number. If a row's date was the only thing in it that your component showed, the cell is now `?`. Take out what it does not show.
+- If you compare the printed report with a saved one, a crash or a broken image under a text condition may have a few more lines, the hint.
+
 ## 2.3.3
 
 Two fixes for ids in the Disaster Gallery: the ones that a library makes up, and the ones that the gallery makes up for `huge-data`. And three small things in form fuzz.

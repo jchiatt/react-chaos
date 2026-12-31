@@ -10,6 +10,9 @@ import type { ComponentType, ReactNode } from 'react';
  * - `pseudo`: pseudo-localized: accented, vowels doubled, bracketed.
  * - `emoji`: multi-code-point emoji around the text.
  * - `rtl`: right-to-left text in a `dir="rtl"` container.
+ *
+ * These five also replace the text in a data slot's rows, apart from ids,
+ * addresses, dates and the fields that a case names in `keep`.
  * - `empty`: `''` for text, `[]` for data, no image.
  * - `null-data`: each field of a data slot's rows `null` in at least one row;
  *   ids are kept.
@@ -113,6 +116,12 @@ export interface GalleryCell {
   values: Record<string, string>;
   /** The thrown error's message and stack, when the cell crashed. */
   error?: string;
+  /**
+   * What to do if a crash or a broken image is not the component's fault: a
+   * condition replaced text in its rows, and `keep` names none of that yet.
+   * One sentence on each line.
+   */
+  hint?: string;
   replay: string;
 }
 
@@ -154,6 +163,8 @@ export interface GalleryCase {
   images: string[];
   /** Props that hold an array of rows. */
   data: string[];
+  /** Fields of those rows whose text is left as it is. */
+  keep?: string[];
   /** The container's width in CSS pixels. */
   width: number;
   /** Conditions to leave out for this case. */

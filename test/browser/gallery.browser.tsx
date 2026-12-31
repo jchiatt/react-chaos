@@ -51,6 +51,17 @@ function Sturdy({
   );
 }
 
+/** Shows only the date of its rows, as it came. */
+function Raw({ rows }: { rows: { id: number; at: string }[] }) {
+  return (
+    <ul style={font}>
+      {rows.slice(0, 20).map((row) => (
+        <li key={row.id}>{row.at ?? '—'}</li>
+      ))}
+    </ul>
+  );
+}
+
 /** A fixed-width button that clips its label. */
 function TightButton({ children }: { children: string }) {
   return (
@@ -444,6 +455,189 @@ describe('runGallery', () => {
     );
     expect(seen).toEqual(['base', 'rtl']);
     expect(report.ok).toBe(true);
+  });
+
+  test('a row with a date and a code: only the component is judged', async () => {
+    type Order = { id: number; title: string; at: string; status: string };
+    const LABELS: Record<string, { text: string }> = {
+      paid: { text: 'Paid' },
+      due: { text: 'To pay' },
+    };
+    const day = new Intl.DateTimeFormat('en', { timeZone: 'UTC' });
+    function Orders({ rows }: { rows: Order[] }) {
+      return (
+        <ul style={{ ...font, overflowWrap: 'anywhere' }}>
+          {rows.slice(0, 20).map((row) => (
+            <li key={row.id}>
+              {row.title ?? '—'} {row.at && day.format(new Date(row.at))}{' '}
+              {row.status && LABELS[row.status]!.text}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+    const base = {
+      rows: [
+        { id: 1, title: 'Mug', at: '2026-12-31T10:00:00Z', status: 'paid' },
+        { id: 2, title: 'Bowl', at: '2026-12-30T10:00:00Z', status: 'due' },
+      ],
+    };
+    const named = await runGallery([
+      defineCase(Orders, { base, data: ['rows'], keep: ['status'] }),
+      // Nothing to replace. The date is there as it is, so the rows are seen.
+      defineCase(Raw, {
+        base: { rows: [{ id: 1, at: '2026-12-31' }] },
+        data: ['rows'],
+      }),
+    ]);
+    expect(named.ok, formatGallery(named)).toBe(true);
+    expect(cells(named, 'n/a')).toEqual([
+      'orders/img-404',
+      'raw/long-text',
+      'raw/unbreakable',
+      'raw/pseudo',
+      'raw/emoji',
+      'raw/img-404',
+    ]);
+
+    const unnamed = await runGallery([
+      defineCase(Orders, { base, data: ['rows'] }),
+    ]);
+    expect(kinds(unnamed)).toEqual(
+      ['long-text', 'unbreakable', 'pseudo', 'emoji', 'rtl'].map(
+        (condition) => `orders/${condition}:crash`,
+      ),
+    );
+    // Once, with what to do first. It proposes no field, since one is a title.
+    const hints = formatGallery(unnamed)
+      .split(/^ +hint: /m)
+      .slice(1);
+    expect(hints).toHaveLength(1);
+    expect(hints[0]!.split('\n').slice(0, 3)).toEqual([
+      "add keep: ['fieldName'] to the case if a field holds codes, numbers or links.",
+      '          The text in title and status was replaced.',
+      '          If the component breaks on text that people can write, mend it.',
+    ]);
+    // A date needs no naming. Naming it is no mistake, and hides no hint.
+    const needless = await runGallery(
+      [defineCase(Orders, { base, data: ['rows'], keep: ['id', 'at'] })],
+      { conditions: ['emoji'] },
+    );
+    expect(needless.problems).toEqual([]);
+    expect(needless.cells[1]!.hint).toBe(unnamed.cells[1]!.hint);
+    // Nor does naming a number excuse a component that forgot to show it.
+    const Dated = ({ rows }: { rows: { at: string; total: number }[] }) => (
+      <p style={font}>{rows[0]!.at}</p>
+    );
+    const rows = [{ at: '2026-12-31', total: 48 }];
+    const forgot = await runGallery(
+      [
+        defineCase(Dated, { id: 'without', base: { rows }, data: ['rows'] }),
+        defineCase(Dated, { id: 'with', base: { rows }, data: ['rows'], keep: ['total'] }),
+      ],
+      { conditions: ['narrow'] },
+    ); // prettier-ignore
+    expect(cells(forgot, 'unreached')).toEqual([
+      'without/base',
+      'without/narrow',
+      'with/base',
+      'with/narrow',
+    ]);
+    // A total that is text in one row is a kept field in all of them. Shown in
+    // another form it is no fault: the date on the screen shows the row is there.
+    const money = new Intl.NumberFormat('en', { style: 'currency', currency: 'EUR' }); // prettier-ignore
+    const Totals = ({ rows }: { rows: { id: number; at: string; total: number | string }[] }) => (
+      <p style={{ ...font, overflowWrap: 'anywhere' }}>
+        {rows.slice(0, 5).map(({ id, at, total }) => (
+          <span key={id}>{at ?? 'no date'} {total === null ? 'no total' : money.format(Number(total))}, </span>
+        ))}
+      </p>
+    ); // prettier-ignore
+    const mixed = [
+      { id: 1, at: '2026-12-31', total: 1234.5 },
+      { id: 2, at: '2026-12-30', total: '1050.00' },
+    ];
+    const totals = await runGallery([
+      defineCase(Totals, { base: { rows: mixed }, data: ['rows'], keep: ['total'] }),
+    ]); // prettier-ignore
+    expect(totals.ok, formatGallery(totals)).toBe(true);
+
+    // Dates that base showed must be there in a narrow cell too, and a date
+    // that is shown does not stand in for a title that is not.
+    const hides = await runGallery(
+      [
+        defineCase(Raw, {
+          id: 'at-width',
+          base: { rows: [{ id: 1, at: '2026-12-31' }] },
+          data: ['rows'],
+          width: 600,
+        }),
+        defineCase(Raw, {
+          id: 'no-title',
+          base: {
+            rows: [
+              { id: 1, at: '2026-12-31', title: 'Mug' } as {
+                id: number;
+                at: string;
+              },
+            ],
+          },
+          data: ['rows'],
+        }),
+      ],
+      {
+        conditions: ['narrow'],
+        wrap: (node, cell) =>
+          cell.case === 'at-width' && cell.condition === 'narrow' ? (
+            <div style={{ display: 'none' }}>{node}</div>
+          ) : (
+            node
+          ),
+      },
+    );
+    expect(cells(hides, 'unreached')).toEqual([
+      'at-width/narrow',
+      'no-title/base',
+      'no-title/narrow',
+    ]);
+
+    // Text in place of an address breaks an image, and says the same.
+    const Photo = ({ rows }: { rows: { avatar: string; name: string }[] }) => (
+      <p style={{ ...font, overflowWrap: 'anywhere' }}>
+        <img src={rows[0]!.avatar} alt="" width={20} height={20} />
+        {rows[0]!.name}
+      </p>
+    );
+    const avatar = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>'; // prettier-ignore
+    const photo = await runGallery(
+      [
+        defineCase(Photo, {
+          base: { rows: [{ avatar, name: 'Ann' }] },
+          data: ['rows'],
+        }),
+      ],
+      { conditions: ['pseudo'] },
+    );
+    expect(kinds(photo)).toEqual(['photo/pseudo:broken-image']);
+    expect(photo.cells[1]!.hint).toMatch(/^The text in avatar and name was/m);
+
+    // A title that crashes it is still the component's fault, keep or not.
+    const Fussy = ({ rows }: { rows: Order[] }) => {
+      for (const row of rows) decodeURI(row.title === 'Mug' ? '' : '%');
+      return <Orders rows={rows} />;
+    };
+    const fussy = await runGallery(
+      [
+        defineCase(Fussy, {
+          base: { rows: base.rows.slice(0, 1) },
+          data: ['rows'],
+          keep: ['status'],
+        }),
+      ],
+      { conditions: ['emoji'] },
+    );
+    expect(kinds(fussy)).toEqual(['fussy/emoji:crash']);
+    expect(fussy.cells[1]!.hint).toBeUndefined();
   });
 
   test('problems with the gallery itself fail it', async () => {

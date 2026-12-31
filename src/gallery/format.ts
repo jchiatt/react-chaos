@@ -53,6 +53,7 @@ export function formatGallery(report: GalleryReport): string {
     cell.findings.some((f) => !f.inBase),
   );
   if (broken.length) lines.push('');
+  const hinted = new Set<string>();
   for (const cell of broken) {
     for (const finding of cell.findings) {
       if (finding.inBase) continue;
@@ -63,6 +64,15 @@ export function formatGallery(report: GalleryReport): string {
     const values = describeValues(cell);
     if (values) lines.push(`    ${values}`);
     lines.push(`    replay ${cell.replay}`);
+    // Once for a case: it says the same under each condition.
+    if (cell.hint && !hinted.has(cell.case)) {
+      hinted.add(cell.case);
+      const [first, ...more] = cell.hint.split('\n').flatMap(wrap);
+      lines.push(
+        `    hint: ${first}`,
+        ...more.map((line) => `          ${line}`),
+      );
+    }
   }
 
   const unreached = report.cells.filter((cell) => cell.unreached.length);
@@ -80,6 +90,20 @@ function describeValues(cell: GalleryCell): string {
   return Object.entries(cell.values)
     .map(([slot, value]) => `${slot} = ${JSON.stringify(shorten(value))}`)
     .join(', ');
+}
+
+/** Lines of at most 86 characters, so that none is wider than the table, with its indent. */
+function wrap(text: string): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && line.length + 1 + word.length > 86) {
+      lines.push(line);
+      line = '';
+    }
+    line += (line && ' ') + word;
+  }
+  return [...lines, line];
 }
 
 function shorten(text: string): string {

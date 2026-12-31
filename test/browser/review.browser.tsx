@@ -234,6 +234,38 @@ describe('replay', () => {
     host.remove();
   });
 
+  test('an open cell that crashed on replaced text says how to keep a field', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const Status = ({ rows }: { rows: { status: string }[] }) => (
+      <b>{{ paid: ['Paid'] }[rows[0]!.status as 'paid'][0]}</b>
+    );
+    const ready = new Promise<GalleryReport>((onReport) =>
+      root.render(
+        <Gallery
+          cases={[
+            defineCase(Status, {
+              base: { rows: [{ status: 'paid' }] },
+              data: ['rows'],
+            }),
+          ]}
+          conditions={['emoji']}
+          quietMs={5}
+          replayLinks={false}
+          onReport={onReport}
+        />,
+      ),
+    );
+    expect((await ready).findings.map((f) => f.kind)).toEqual(['crash']);
+    host.querySelectorAll<HTMLElement>('.rcg-cell')[1]!.click();
+    await until(() => host.querySelector('.rcg-focus .rcg-replay'));
+    expect(host.querySelector('.rcg-focus')!.textContent).toContain(
+      "Hint: add keep: ['status'] to the case if status holds codes",
+    );
+    root.unmount();
+    host.remove();
+  });
+
   test('switching wrap re-runs an open replay with the new wrapper', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);

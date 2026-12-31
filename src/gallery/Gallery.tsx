@@ -694,6 +694,7 @@ function FocusPanel({
                 </dl>
               )}
               {cell.error && <pre className="rcg-error">{cell.error}</pre>}
+              {cell.hint && <p className="rcg-meta">Hint: {cell.hint}</p>}
               <div className="rcg-replay">
                 Replay link <code>{cell.replay}</code>
                 {link && (

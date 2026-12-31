@@ -149,7 +149,7 @@ Guide: [Bad responses](https://reactchaos.dev/docs/bad-responses).
 
 ## Finding layout breakage: the Disaster Gallery
 
-<a id="conditions"></a><a id="what-counts-as-broken"></a><a id="limits-1"></a>`runGallery` renders your components in a real browser with long labels, right-to-left text, missing data, 500 rows and broken images. It finds what is cut off, overlapping or gone, and needs no screenshot to compare with. One finding from its report on a button:
+<a id="conditions"></a><a id="what-counts-as-broken"></a><a id="limits-1"></a>`runGallery` renders your components in a real browser with long labels, right-to-left text, missing data, 500 rows and broken images. It finds what is cut off, overlapping or gone, and needs no screenshot to compare with. From 2.4 on, a table can get [its rows as your API sends them](https://reactchaos.dev/docs/disaster-gallery#rows-from-your-api). One finding from its report on a button:
 
 ```text
 ✗ button × long-text: clipped button: text needs 383×20, has 156×20
