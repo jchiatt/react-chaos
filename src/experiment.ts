@@ -26,3 +26,10 @@ export {
   type ServeResponse,
 } from './badResponses';
 export { formatBadResponses } from './formatBadResponses';
+export {
+  runStaleChunk,
+  type StaleChunkOptions,
+  type StaleChunkPage,
+  type StaleChunkReport,
+  type StaleChunkRoute,
+} from './staleChunk';
