@@ -11,16 +11,16 @@ members-table     ✓     ✗1         ✗1           ✓       ✓      ✓    
 
 ✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable
 
-✗ button × long-text: clipped button.kiln-button.kiln-button--primary: text needs 432×40, has 128×40
+✗ button × long-text: clipped button.kiln-button.kiln-button--primary: text needs 415×40, has 128×40
     children = "Enregistrer les modifications et revenir au tableau de bord"
     replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=long-text
-✗ button × unbreakable: clipped button.kiln-button.kiln-button--primary: text needs 466×40, has 128×40
+✗ button × unbreakable: clipped button.kiln-button.kiln-button--primary: text needs 449×40, has 128×40
     children = "maximiliana.wolfeschlegelsteinhausen@kiln-ceramics.example"
     replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=unbreakable
 ✗ button × narrow: escapes-container button.kiln-button.kiln-button--primary: pokes 8px out of the 120px container
     children = "Save draft"
     replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=narrow
-✗ button × font-200: clipped button.kiln-button.kiln-button--primary: text needs 199×40, has 128×40
+✗ button × font-200: clipped button.kiln-button.kiln-button--primary: text needs 166×40, has 128×40
     children = "Save draft"
     replay ?gallery-seed=kiln-ui&gallery-case=button&gallery-condition=font-200
 ✗ badge × base: axe span.kiln-badge.is-buggy: color-contrast: Elements must meet minimum color contrast ratio thresholds

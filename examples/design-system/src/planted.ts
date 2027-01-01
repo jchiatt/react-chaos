@@ -53,7 +53,7 @@ export const plantedBugs: PlantedBug[] = [
   {
     case: 'toast',
     title: 'An action positioned over the message',
-    why: 'The action button is absolutely positioned over a right padding sized for “Undo”. Any longer label lands on the message text.',
+    why: 'The action button is absolutely positioned over a padding sized for “Undo”. Any longer label lands on the message text.',
     fix: 'A flex row, so the message makes room for the action.',
     findings: each('overlap', ['long-text', 'unbreakable', 'pseudo', 'emoji']),
   },

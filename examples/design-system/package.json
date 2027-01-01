@@ -2,7 +2,7 @@
   "name": "react-chaos-example-design-system",
   "private": true,
   "version": "0.0.0",
-  "description": "Kiln UI, a small design system with a planted layout bug in each component, and the Disaster Gallery that finds them, live and headless in Chromium.",
+  "description": "Kiln UI, a small design system with a planted layout bug in each component, and the Disaster Gallery that finds them, live and headless in Chromium, Firefox and WebKit.",
   "type": "module",
   "scripts": {
     "dev": "vite",

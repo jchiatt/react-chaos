@@ -157,7 +157,7 @@ function Planted({
               : `Fixed components: ${report.summary.findings} unexpected finding${report.summary.findings === 1 ? '' : 's'}.`
             : 'Fixed components: checking every cell…'
           : seed === PLANTED_SEED
-            ? 'With seed “kiln-ui” the gallery must find exactly these, no more and no fewer. CI checks the same list.'
+            ? 'With seed “kiln-ui” the gallery must find exactly these, no more and no fewer. CI checks the same list in Chromium, Firefox and WebKit.'
             : 'These lists are for seed “kiln-ui”. Another seed rolls other strings, so some cells may differ.'}
       </p>
       <div className="bugs">

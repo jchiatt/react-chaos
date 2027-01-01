@@ -9,9 +9,9 @@ export interface ToastProps {
 
 /**
  * Planted bug: the action button is absolutely positioned over a fixed
- * right padding sized for "Undo". A longer label (a translation, an emoji,
- * pseudo-locale brackets) is wider than the padding and lands on the message. Fix: a flex row, so
- * the message makes room for the action whatever its width.
+ * padding sized for "Undo". A longer label (a translation, an emoji,
+ * pseudo-locale brackets) is wider than the padding and lands on the message.
+ * Fix: a flex row, so the message makes room for the action whatever its width.
  */
 export function Toast({ message, action, onAction, onDismiss }: ToastProps) {
   const mode = useKilnMode();
