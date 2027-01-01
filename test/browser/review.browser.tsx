@@ -1,6 +1,8 @@
 // Regressions from the PR #73 review: each test failed before its fix.
 import {
+  Profiler,
   StrictMode,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -398,6 +400,109 @@ describe('unmounting a live cell', () => {
       }
       expect(logged.map((args) => String(args[0]))).toEqual([]);
       expect(overlaps).toEqual([]);
+    },
+  );
+
+  // #100. React takes the panel off the page first, and runs the cleanup of its
+  // effects later. If the page is slow to draw, the browser tells the panel's
+  // ResizeObserver in between, before that cleanup has stopped it.
+  describe.each([false, true])(
+    'with a cell open (StrictMode: %s)',
+    (strict) => {
+      let close = () => {};
+      afterEach(() => close());
+
+      async function open() {
+        const host = document.body.appendChild(document.createElement('div'));
+        const root = createRoot(host);
+        const thrown: string[] = [];
+        const onError = (event: ErrorEvent) => thrown.push(event.message);
+        window.addEventListener('error', onError);
+        const original = console.error;
+        console.error = (...args) => thrown.push(args.join(' '));
+        close = () => {
+          console.error = original;
+          window.removeEventListener('error', onError);
+          root.unmount();
+          host.remove();
+        };
+        const Wide = () => <p style={{ width: 2000 }}>Wider than the panel</p>;
+        const cases = [defineCase(Wide, { base: {}, id: 'wide' })];
+        const conditions = ['base'] as const;
+        const waiting = new Promise<never>(() => {});
+        const Wait = () => {
+          throw waiting;
+        };
+        let panel: Element | null = null;
+        /** React calls it as it puts each change on the page. */
+        const slow = () => {
+          if (!panel || panel.isConnected) return;
+          panel = null;
+          const start = performance.now();
+          while (performance.now() - start < 60);
+        };
+        const show = (
+          what: 'gallery' | 'another page' | 'loading',
+          run = 0,
+        ) => {
+          const page = (
+            <Profiler id="page" onRender={slow}>
+              <Suspense fallback="Loading">
+                {what === 'loading' && <Wait />}
+                {what === 'another page' ? (
+                  <p>Another page</p>
+                ) : (
+                  <Gallery
+                    cases={cases}
+                    conditions={conditions}
+                    quietMs={5}
+                    replayLinks={false}
+                    runKey={run}
+                  />
+                )}
+              </Suspense>
+            </Profiler>
+          );
+          root.render(strict ? <StrictMode>{page}</StrictMode> : page);
+        };
+        const scrolls = () => host.querySelector('.rcg-focus .is-scrolling');
+        show('gallery');
+        await until(() => host.querySelector('.rcg-cell.is-broken'));
+        host.querySelector<HTMLElement>('.rcg-cell')!.click();
+        await until(scrolls);
+        panel = host.querySelector('.rcg-focus')!;
+        return { host, show, scrolls, thrown, gone: () => until(() => !panel) };
+      }
+
+      test('another page in its place: nothing is thrown or logged', async () => {
+        const { host, show, thrown, gone } = await open();
+        show('another page');
+        await gone();
+        await wait(100);
+        expect(host.textContent).toBe('Another page');
+        expect(thrown).toEqual([]);
+      });
+
+      test('another run, with a new panel: nothing is thrown or logged', async () => {
+        const { show, scrolls, thrown, gone } = await open();
+        show('gallery', 1);
+        await gone();
+        await until(scrolls);
+        expect(thrown).toEqual([]);
+      });
+
+      test('a page that waits for data: nothing is thrown or logged, and the panel comes back', async () => {
+        const { host, show, scrolls, thrown } = await open();
+        const loading = () => host.textContent!.includes('Loading');
+        show('loading');
+        await until(loading);
+        await wait(100);
+        show('gallery');
+        await until(() => !loading());
+        await wait(100);
+        await until(scrolls); // under StrictMode the gallery runs again first
+        expect(thrown).toEqual([]);
+      });
     },
   );
 });

@@ -601,9 +601,12 @@ function FocusPanel({
   useEffect(() => {
     const body = stage.current?.parentElement?.parentElement;
     if (!checked || !body || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() =>
-      setScrolls(stage.current!.offsetWidth > body.clientWidth),
-    );
+    const observer = new ResizeObserver(() => {
+      // To leave the page is a resize too, and the ref is empty by then. The
+      // cleanup below comes later, or not at all while a <Suspense> waits.
+      if (stage.current)
+        setScrolls(stage.current.offsetWidth > body.clientWidth);
+    });
     observer.observe(body);
     observer.observe(stage.current!);
     return () => {

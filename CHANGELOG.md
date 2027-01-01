@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.1
+
+One fix for the Disaster Gallery on a page. Since 2.5.0, `<Gallery>` could throw an error as it left the page, if a cell was open.
+
+### An open cell no longer throws when it leaves the page
+
+The error was `Cannot read properties of null (reading 'offsetWidth')`. Nothing caught it, so it could land in your error log, or fail a test run in which every test had passed. That is how we met it. ([#100](https://github.com/jchiatt/react-chaos/issues/100))
+
+It could happen only in a real browser, with a cell of `<Gallery>` open, when
+
+- your app went on to another page,
+- the gallery ran again, because its cases, its seed or its `wrap` had changed, or
+- a `<Suspense>` around the gallery showed its fallback again.
+
+The first two went wrong only some of the time, more often where the page was slow to draw. The close button and Escape were safe.
+
+Nothing else was wrong: the verdicts, the findings and the reports were right, and `runGallery` was never affected.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change, and every report is the same as in 2.5.0.
+
 ## 2.5.0
 
 When a long name makes your table too wide, or crashes it, the Disaster Gallery now names a field and shows the text it had put there. So you know which cell to look at.
