@@ -1,5 +1,6 @@
-// Chaos in CI: the same gallery the page shows, headless in Chromium (Vitest
-// browser mode). Fixed Kiln UI must survive every condition; buggy Kiln UI
+// Chaos in CI: the same gallery the page shows, headless in Chromium, Firefox
+// and WebKit (Vitest browser mode), since a visitor may have any of them and
+// each breaks lines and draws text in its own way. Fixed Kiln UI must survive every condition; buggy Kiln UI
 // must break in exactly the planted ways, so any new breakage fails here in
 // either mode, and so does a planted bug the detectors stop seeing.
 import '@fontsource-variable/inter';

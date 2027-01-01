@@ -1,6 +1,6 @@
 # Design system: the Disaster Gallery
 
-![The Disaster Gallery over buggy Kiln UI: the button's German label is clipped, the badge fails contrast, the user card's name is cut short with no title, and the toast's action is drawn over its message, each outlined in red with its reason](./gallery.png)
+![The Disaster Gallery over buggy Kiln UI: the button's French label is clipped, the badge fails contrast, the user card's name is cut short with no title, and the toast's action is drawn over its message, each outlined in red with its reason](./gallery.png)
 
 Kiln UI is the tiny design system behind the [Kiln storefront](../storefront): a button, a badge, an avatar, a user card, a toast, breadcrumbs and a members table. Each hides one realistic bug that works fine with the demo content and breaks with real content. `react-chaos/gallery` finds all seven without being told where they are, and with no screenshot approved first.
 
@@ -11,11 +11,13 @@ From a fresh clone:
 ```sh
 cd examples/design-system
 npm ci
-npx playwright install chromium   # once, for the test
+npx playwright install --with-deps chromium firefox webkit   # once, for the test
 npm run dev     # open the printed URL
-npm test        # the same gallery, headless in Chromium, as CI runs it
+npm test        # the same gallery, headless in all three, as CI runs it
 npm run build   # type-check and build
 ```
+
+On Linux `--with-deps` also installs the system libraries that the browsers need, and asks for your password. To test in Chromium alone, install only that and run `npm test -- --project chromium`.
 
 The example runs react-chaos straight from `../../src`, so it needs nothing built or installed at the repository root.
 
@@ -50,11 +52,11 @@ While building this example the gallery also caught two bugs that were not plant
 
 ## Chaos in CI
 
-[`src/gallery.test.tsx`](./src/gallery.test.tsx) runs the same gallery in Chromium with Vitest browser mode:
+[`src/gallery.test.tsx`](./src/gallery.test.tsx) runs the same gallery in Chromium, Firefox and WebKit with Vitest browser mode:
 
 - **fixed** must report `ok`: no findings, nothing unreached, under all 12 conditions;
 - **buggy** must report exactly the planted findings, no more and no fewer;
 - the same seed must render the same report;
 - the Storybook stories in [`Button.stories.tsx`](./src/kiln/Button.stories.tsx) become cases through `fromStories(composeStories(...))`, with their slots inferred from the args.
 
-The example bundles Inter, so text is measured with the same font on every machine. The report is printed in the test output.
+The example bundles Inter, so text is measured with the same font on every machine. Browsers still draw it a fraction of a pixel wider or narrower, and can break a line elsewhere. So each planted bug has to break plainly, not by a hair: the test says so if one stops doing that in any of the three. The report is printed in the test output.

@@ -48,10 +48,15 @@
   color: var(--kiln-ink);
   box-shadow: inset 0 0 0 1px var(--kiln-line);
 }
-/* Planted bug: a fixed box that cannot grow, and a label that cannot wrap. */
+/*
+ * Planted bug: a fixed box that cannot grow, and a label that cannot wrap. The
+ * small padding leaves "Save draft" room for two emoji, which are wider on some
+ * systems than on others.
+ */
 .kiln-button.is-buggy {
   width: 128px;
   height: 40px;
+  padding-inline: 0.5em;
   white-space: nowrap;
   overflow: hidden;
 }
@@ -191,21 +196,26 @@
   color: #fff;
   cursor: pointer;
 }
-/* Planted bug: room for the action is a fixed padding sized for "Undo". */
+/*
+ * Planted bug: room for the action is a fixed padding sized for "Undo", beside
+ * the 44px that the dismiss button takes. No wider than that word, on purpose:
+ * with room to spare, whether a longer label touches the message depends on
+ * where its lines happen to break, and there browsers differ by a pixel.
+ */
 .kiln-toast.is-buggy {
   position: relative;
-  padding-right: 96px;
+  padding-inline-end: calc(44px + 2.85em);
 }
 .kiln-toast.is-buggy .kiln-toast__action {
   position: absolute;
-  right: 44px;
+  inset-inline-end: 44px;
   top: 50%;
   transform: translateY(-50%);
   white-space: nowrap;
 }
 .kiln-toast.is-buggy .kiln-toast__dismiss {
   position: absolute;
-  right: 10px;
+  inset-inline-end: 10px;
   top: 50%;
   transform: translateY(-50%);
 }

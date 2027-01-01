@@ -89,8 +89,15 @@ jobs:
           cache: npm
           cache-dependency-path: examples/design-system/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Disaster Gallery (Vitest browser mode, Chromium)
+      - id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium, Firefox and WebKit
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Disaster Gallery, fixed and planted (Vitest Browser Mode)
         run: npm test
       - run: npm run build
 
