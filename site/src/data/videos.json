@@ -1,5 +1,15 @@
 [
   {
+    "release": "2.5.0",
+    "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.5.0/react-chaos-2-5.mp4",
+    "file": "react-chaos-2-5.mp4",
+    "bytes": 10668238,
+    "sha256": "79a6446fae9830d6f3558d31523cf2a3e7ffcedd759b6c6709632fb67b4d626c",
+    "caption": "Which cell makes the table too wide?",
+    "length": "1:26",
+    "spokenLength": "a minute and a half"
+  },
+  {
     "release": "2.4.0",
     "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.4.0/react-chaos-2-4.mp4",
     "file": "react-chaos-2-4.mp4",

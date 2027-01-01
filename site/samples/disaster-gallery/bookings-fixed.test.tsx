@@ -3,10 +3,12 @@ import { defineCase, formatGallery, runGallery } from 'react-chaos/gallery';
 import type { Booking } from './BookingsTable';
 
 // #region initials
-/** AL for Ann Lee, S for Sari */
+const characters = new Intl.Segmenter();
+
+/** AL for Ann Lee, S for Sari, and a whole emoji if a word starts with one */
 function initials(name: string) {
-  const words = name.split(' ');
-  return words.map((word) => word[0]).join('');
+  const first = (word: string) => [...characters.segment(word)][0]?.segment;
+  return name.split(' ').map(first).join('');
 }
 // #endregion initials
 
