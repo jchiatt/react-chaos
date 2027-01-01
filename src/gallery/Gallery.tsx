@@ -23,6 +23,7 @@ import {
   resolveConditions,
   sweep,
   type BaseInfo,
+  type CellRun,
   type MountedCell,
 } from './run';
 import { GALLERY_CSS } from './styles';
@@ -75,6 +76,68 @@ function retire(cell: MountedCell): void {
   void exclusive(async () => cell.unmount());
 }
 
+/**
+ * Whether the gallery is on the page. A <Suspense> around it can take it away
+ * for a while: React hides it and empties its refs, this one too, but runs no
+ * cleanup of its effects.
+ */
+class Presence {
+  here = false;
+  /** How often it went. */
+  left = 0;
+  private waiting: (() => void)[] = [];
+
+  ref = (el: HTMLElement | null): void => {
+    this.here = el !== null;
+    if (el) this.waiting.splice(0).forEach((go) => go());
+    else this.left++;
+  };
+
+  back(): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.here) resolve();
+      else this.waiting.push(resolve);
+    });
+  }
+}
+
+/**
+ * Measures a cell in its turn and hands it to `keep`. A hidden cell has no
+ * layout, so one that was hidden meanwhile is measured again once the gallery
+ * is back. It waits for that out of the line: other galleries go on.
+ */
+async function measure(
+  page: Presence,
+  signal: AbortSignal,
+  run: CellRun,
+  slot: () => HTMLElement | undefined,
+  keep: (cell: MountedCell) => void,
+): Promise<GalleryCell> {
+  for (;;) {
+    await page.back();
+    const checked = await exclusive(async () => {
+      if (signal.aborted) throw signal.reason;
+      if (!page.here) return undefined;
+      const host = slot();
+      if (!host) throw new Error('react-chaos: a gallery cell has no slot');
+      const { left } = page;
+      const dropped = () => signal.aborted || page.left !== left;
+      const cell = await mountCell({ ...run, dropped }, host).catch(
+        (error: unknown) => {
+          if (!dropped()) throw error;
+        },
+      );
+      if (cell && !dropped()) {
+        keep(cell);
+        return cell.cell;
+      }
+      cell?.unmount();
+      return undefined;
+    });
+    if (checked) return checked;
+  }
+}
+
 const key = (caseId: string, condition: string) =>
   `${caseId}\u0000${condition}`;
 
@@ -115,6 +178,7 @@ export function Gallery({
       : undefined;
   });
   const [copied, setCopied] = useState(false);
+  const [page] = useState(() => new Presence());
   const hosts = useRef(new Map<string, HTMLDivElement>());
   // Each grid run has an identity; the open replay belongs to one run and
   // compares against that run's measured base cells.
@@ -122,8 +186,8 @@ export function Gallery({
     id: 0,
     bases: new Map(),
   });
-  const latest = useRef({ options, onReport });
-  latest.current = { options, onReport };
+  const latest = useRef({ options, onReport, focus });
+  latest.current = { options, onReport, focus };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -145,26 +209,27 @@ export function Gallery({
       signal: controller.signal,
       onCell,
     };
-    sweep(cases, opts, (run) =>
-      exclusive(async () => {
-        if (controller.signal.aborted) throw controller.signal.reason;
-        const host = hosts.current.get(
-          key(run.plan.case.id, run.plan.condition),
+    sweep(
+      cases,
+      opts,
+      (run) => {
+        const { case: caseDef, condition } = run.plan;
+        return measure(
+          page,
+          controller.signal,
+          run,
+          () => hosts.current.get(key(caseDef.id, condition)),
+          (cell) => {
+            mounted.push(cell);
+            const measured = baseInfoOf(cell.cell);
+            if (condition === 'base' && measured) {
+              bases.set(caseDef.id, measured);
+              setRun((prev) => ({ ...prev, bases: new Map(bases) }));
+            }
+          },
         );
-        if (!host) throw new Error('react-chaos: a gallery cell has no slot');
-        const cell = await mountCell(run, host);
-        if (controller.signal.aborted) {
-          cell.unmount();
-          throw controller.signal.reason;
-        }
-        mounted.push(cell);
-        const measured = baseInfoOf(cell.cell);
-        if (run.plan.condition === 'base' && measured) {
-          bases.set(run.plan.case.id, measured);
-          setRun((prev) => ({ ...prev, bases: new Map(bases) }));
-        }
-        return cell.cell;
-      }),
+      },
+      () => latest.current.focus?.case,
     ).then(
       (result) => {
         if (controller.signal.aborted) return;
@@ -203,15 +268,20 @@ export function Gallery({
 
   const total = cases.length * conditions.length;
   const done = cells.size;
+  // In the order of the grid: the base cell of an opened case is checked early.
+  const checked = cases.flatMap((c) =>
+    conditions.flatMap((condition) => cells.get(key(c.id, condition)) ?? []),
+  );
   const findings = report
     ? report.findings
-    : [...cells.values()].flatMap((cell) =>
-        cell.findings.filter((f) => !f.inBase),
-      );
+    : checked.flatMap((cell) => cell.findings.filter((f) => !f.inBase));
   const info = new Map(CONDITIONS.map((c) => [c.id, c]));
 
   return (
-    <div className={`rcg${report || runError ? '' : ' is-running'}`}>
+    <div
+      ref={page.ref}
+      className={`rcg${report || runError ? '' : ' is-running'}`}
+    >
       <style>{GALLERY_CSS}</style>
       <header className="rcg-head">
         <div>
@@ -283,6 +353,7 @@ export function Gallery({
       {focus && (
         <FocusPanel
           key={`${key(focus.case, focus.condition)}\u0000${run.id}`}
+          page={page}
           base={run.bases.get(focus.case)}
           focus={focus}
           seed={seed}
@@ -367,7 +438,7 @@ export function Gallery({
       <FindingList
         findings={findings}
         cases={cases}
-        unreached={[...cells.values()].filter((cell) => cell.unreached.length)}
+        unreached={checked.filter((cell) => cell.unreached.length)}
         onOpen={open}
       />
     </div>
@@ -473,12 +544,20 @@ function FindingList({
 }) {
   if (!findings.length && !unreached.length) return null;
   const names = new Map(cases.map((c) => [c.id, c.name]));
+  // By its place in its cell: new findings also come in above the one that
+  // somebody has the focus on.
+  const keyOf = ({ case: id, condition }: GalleryFinding, i: number) => {
+    const first = findings.findIndex(
+      (f) => f.case === id && f.condition === condition,
+    );
+    return `${key(id, condition)}\u0000${i - first}`;
+  };
   return (
     <section className="rcg-list">
       <h3>What broke</h3>
       <ol>
         {findings.map((finding, i) => (
-          <li key={i}>
+          <li key={keyOf(finding, i)}>
             <button
               type="button"
               onClick={() =>
@@ -522,6 +601,7 @@ const STAGE_PADDING = 28;
 const NO_ROOM = { left: 0, top: 0, right: 0, bottom: 0 };
 
 function FocusPanel({
+  page,
   focus,
   base,
   seed,
@@ -530,6 +610,7 @@ function FocusPanel({
   onClose,
   onHighlight,
 }: {
+  page: Presence;
   focus: Focus;
   /** The grid run's measurements of this case's base cell, once taken. */
   base: BaseInfo | undefined;
@@ -565,29 +646,34 @@ function FocusPanel({
   const ready = !needsBase || base !== undefined;
   useEffect(() => {
     if (!caseDef || !host.current || !ready) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     let mounted: MountedCell | undefined;
     setCell(undefined);
     setRoom(undefined);
     setError(undefined);
     const target = host.current;
-    const opts = { ...optionsRef.current, seed };
-    exclusive(async () => {
-      if (cancelled) return;
-      const plan = planCell(caseDef, focus.condition, seed);
-      mounted = await mountCell(
-        { plan, seed, options: opts, base: needsBase ? base : undefined },
-        target,
-      );
-      if (cancelled) return mounted.unmount();
-      setRoom(sticksOut(target));
-      setCell(mounted.cell);
-    }).catch((e: unknown) => !cancelled && setError(String(e)));
+    measure(
+      page,
+      signal,
+      {
+        plan: planCell(caseDef, focus.condition, seed),
+        seed,
+        options: { ...optionsRef.current, seed },
+        base: needsBase ? base : undefined,
+      },
+      () => target,
+      (cell) => {
+        mounted = cell;
+        setRoom(sticksOut(target));
+        setCell(cell.cell);
+      },
+    ).catch((e: unknown) => !signal.aborted && setError(String(e)));
     return () => {
-      cancelled = true;
+      controller.abort();
       if (mounted) retire(mounted);
     };
-  }, [caseDef, focus.condition, seed, replays, ready, base, needsBase]);
+  }, [page, caseDef, focus.condition, seed, replays, ready, base, needsBase]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();

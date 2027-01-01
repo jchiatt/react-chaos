@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.5.2
+
+Two fixes for the Disaster Gallery on a page, `<Gallery>`. A page that waits for data no longer stops it or spoils its report, and a cell that you open during the run shows its findings at once.
+
+### A page that waits for data no longer stops the gallery
+
+If a `<Suspense>` around `<Gallery>` showed its fallback again while the grid was still being checked, one of two things went wrong:
+
+- The gallery stopped for good with "The gallery stopped: Error: react-chaos: a gallery cell has no slot", and `onReport` was never called.
+- It went on, but the cell it was checking at that moment was hidden, so the report called it unreached, with "the container has no layout". The same could happen to a cell that you had opened.
+
+Now the gallery waits until the page is back, checks that cell again, and goes on. `onReport` gets the report it would have got without the interruption. Other galleries on the page do not wait for it. ([#103](https://github.com/jchiatt/react-chaos/issues/103))
+
+We saw it with React 19, and with React 18 when a cell took long to settle. Under `<StrictMode>` the gallery ran again once the page was back, but `onReport` could get such a wrong report first.
+
+### A cell that you open during the run shows its findings at once
+
+An open cell is compared with the `base` cell of its own row, and the gallery used to check the rows strictly from top to bottom. So a replay link to the last of seven rows showed its findings after 20 to 30 seconds. Now the `base` cell of the open case is checked next, and in the same example the findings are there in about a second. It makes no difference whether you came by a replay link or clicked a cell. ([#104](https://github.com/jchiatt/react-chaos/issues/104))
+
+The rows stay where they are, every cell is checked once, and the report has the same order as before.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change. `runGallery` works as before, and no check finds anything else than in 2.5.1.
+
 ## 2.5.1
 
 One fix for the Disaster Gallery on a page. Since 2.5.0, `<Gallery>` could throw an error as it left the page, if a cell was open.
