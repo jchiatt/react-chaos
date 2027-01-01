@@ -46,12 +46,14 @@ export interface MountedCell {
   unmount(): void;
 }
 
-interface CellRun {
+export interface CellRun {
   plan: CellPlan;
   seed: string;
   options: GalleryOptions;
   /** What the case's base cell measured, for comparison. */
   base?: BaseInfo | undefined;
+  /** Once it says so, nobody needs the result: the cell is not waited for. */
+  dropped?: (() => boolean) | undefined;
 }
 
 /** Measured in a case's base cell and compared against in its other cells. */
@@ -105,29 +107,45 @@ export async function runGallery(
   }
 }
 
-/** Plans the matrix and runs `runCell` on each cell in order. Shared by `runGallery` and `<Gallery>`. */
+/**
+ * Plans the matrix and runs `runCell` on each cell, row by row. Shared by
+ * `runGallery` and `<Gallery>`. Once `opened` names a case, its base cell is
+ * the next: the cell that someone opened is compared with it. The report has
+ * the cells in their places all the same.
+ */
 export async function sweep(
   cases: readonly GalleryCase[],
   options: GalleryOptions,
   runCell: (run: CellRun) => Promise<GalleryCell>,
+  opened?: () => string | undefined,
 ): Promise<GalleryReport> {
   const seed = options.seed ?? DEFAULT_SEED;
   const { conditions, problems } = resolveConditions(cases, options.conditions);
-  const cells: GalleryCell[] = [];
-  for (const caseDef of cases) {
-    let base: CellRun['base'];
-    for (const condition of conditions) {
-      if (options.signal?.aborted)
-        throw options.signal.reason ?? new Error('aborted');
-      const plan = planCell(caseDef, condition, seed);
-      const run: CellRun = { plan, seed, options, base };
-      const cell = plan.applies ? await runCell(run) : skipped(plan, seed);
-      if (condition === 'base') base = (cell as BaseCell).baseInfo;
-      delete (cell as BaseCell).baseInfo;
-      cells.push(cell);
-      options.onCell?.(cell);
-    }
+  const rows = cases.map((caseDef) => ({
+    caseDef,
+    base: undefined as CellRun['base'],
+    cells: [] as GalleryCell[],
+  }));
+  const todo = rows.flatMap((row) =>
+    conditions.map((condition) => ({ row, condition })),
+  );
+  while (todo.length) {
+    if (options.signal?.aborted)
+      throw options.signal.reason ?? new Error('aborted');
+    const id = opened?.();
+    const next = todo.findIndex(
+      ({ row, condition }) => condition === 'base' && row.caseDef.id === id,
+    );
+    const { row, condition } = todo.splice(Math.max(next, 0), 1)[0]!;
+    const plan = planCell(row.caseDef, condition, seed);
+    const run: CellRun = { plan, seed, options, base: row.base };
+    const cell = plan.applies ? await runCell(run) : skipped(plan, seed);
+    if (condition === 'base') row.base = (cell as BaseCell).baseInfo;
+    delete (cell as BaseCell).baseInfo;
+    row.cells.push(cell);
+    options.onCell?.(cell);
   }
+  const cells = rows.flatMap((row) => row.cells);
   if (cells.some((cell) => cell.unreached.includes(NO_LAYOUT)))
     problems.push(`No layout engine: ${NO_LAYOUT}.`);
   return buildReport(seed, cases, conditions, cells, problems);
@@ -324,6 +342,7 @@ export async function mountCell(
       container,
       options.quietMs ?? 50,
       options.timeoutMs ?? 2000,
+      run.dropped,
     );
     container.removeEventListener('error', onImageError, true);
     const cell = await check(run, container, {
@@ -404,11 +423,15 @@ interface Settled {
   timeoutMs: number;
 }
 
-/** Waits until nothing in the container has changed for `quietMs` and every font and image is done. */
+/**
+ * Waits until nothing in the container has changed for `quietMs` and every
+ * font and image is done. Throws as soon as the cell is dropped.
+ */
 async function settle(
   container: HTMLElement,
   quietMs: number,
   timeoutMs: number,
+  dropped: CellRun['dropped'],
 ): Promise<Settled> {
   const start = performance.now();
   let last = start;
@@ -438,6 +461,7 @@ async function settle(
     await frame();
     for (;;) {
       await frame();
+      if (dropped?.()) throw new Error('react-chaos: the cell was dropped');
       let now = performance.now();
       let waiting = pending(now);
       if (!waiting.length) {

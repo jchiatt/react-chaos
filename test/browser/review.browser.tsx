@@ -16,6 +16,7 @@ import {
   formatGallery,
   Gallery,
   runGallery,
+  type GalleryProps,
   type GalleryReport,
 } from '../../src/gallery';
 import { planCell } from '../../src/gallery/conditions';
@@ -505,6 +506,220 @@ describe('unmounting a live cell', () => {
       });
     },
   );
+});
+
+describe('<Gallery> while it runs', () => {
+  const conditions = ['base', 'long-text', 'unbreakable'] as const;
+  const Name = ({ name }: { name: string }) => (
+    <p style={{ width: 120 }}>{name}</p>
+  );
+  const cases = ['one', 'two', 'three'].map((id) =>
+    defineCase(Name, { base: { name: 'Ann Lee' }, text: ['name'], id }),
+  );
+  const closing: (() => void)[] = [];
+  afterEach(() => {
+    closing.splice(0).forEach((close) => close());
+  });
+
+  /** Shows a gallery, and calls `onMount` with every cell so far as each one mounts. */
+  function start(
+    onMount: (mounts: string[]) => void = () => {},
+    props: Partial<GalleryProps> = {},
+  ) {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    closing.push(() => {
+      root.unmount();
+      host.remove();
+    });
+    const mounts: string[] = [];
+    const Cell = ({ id, children }: { id: string; children: ReactNode }) => {
+      useEffect(() => {
+        mounts.push(id);
+        onMount(mounts);
+      }, [id]);
+      return children;
+    };
+    const wrap = (
+      node: ReactNode,
+      info: { case: string; condition: string },
+    ) => <Cell id={`${info.case}/${info.condition}`}>{node}</Cell>;
+    const reports: GalleryReport[] = [];
+    const waiting = new Promise<never>(() => {});
+    const Wait = () => {
+      throw waiting;
+    };
+    const show = (ready: boolean) =>
+      root.render(
+        <Suspense fallback="Loading">
+          {!ready && <Wait />}
+          <Gallery
+            cases={cases}
+            conditions={conditions}
+            wrap={wrap}
+            quietMs={20}
+            onReport={(report) => reports.push(report)}
+            {...props}
+          />
+        </Suspense>,
+      );
+    show(true);
+    return {
+      host,
+      mounts,
+      reports,
+      show,
+      away: () => host.querySelector<HTMLElement>('.rcg')?.style.display,
+      verdict: () => host.querySelector('.rcg-focus .rcg-verdict')?.textContent,
+      done: () => until(() => reports.length),
+    };
+  }
+  const link = (id?: string) => {
+    const url = new URL(location.href);
+    url.searchParams.delete('gallery-case');
+    url.searchParams.delete('gallery-condition');
+    if (id) {
+      url.searchParams.set('gallery-case', id);
+      url.searchParams.set('gallery-condition', 'unbreakable');
+    }
+    history.replaceState(null, '', url);
+  };
+  afterEach(() => link());
+
+  // #103. A <Suspense> around the gallery hides it and empties its refs.
+  test.each([1, 2, 4, 9])(
+    'the page waits for data as cell %i is measured: it is measured again, and the report is the same',
+    async (at) => {
+      const calm = start();
+      await calm.done();
+
+      const held = start(({ length }) => length === at && held.show(false));
+      await until(held.away);
+      const elsewhere = start();
+      await elsewhere.done(); // it is not held up
+      await wait(50);
+      expect(held.mounts).toHaveLength(at);
+      expect(held.reports).toEqual([]);
+      held.show(true);
+      await held.done();
+      await wait(100);
+      expect(held.reports).toEqual(calm.reports);
+      expect(held.mounts).toHaveLength(cases.length * conditions.length + 1);
+      expect(held.host.querySelectorAll('[data-chaos-cell]')).toHaveLength(9);
+      expect(held.host.querySelector('.rcg-problem')).toBeNull();
+    },
+  );
+
+  test('a hidden cell that never settles does not hold up another gallery', async () => {
+    function Restless() {
+      const [n, next] = useState(0);
+      useEffect(() => {
+        const timer = setInterval(() => next((n) => n + 1), 10);
+        return () => clearInterval(timer);
+      }, []);
+      return <p>{n}</p>;
+    }
+    const held = start(() => held.show(false), {
+      cases: [defineCase(Restless, { base: {} })],
+      timeoutMs: 9000,
+    });
+    await until(held.away);
+    const elsewhere = start();
+    await until(() => elsewhere.mounts.length, 2000);
+    await elsewhere.done();
+  });
+
+  test('a finding that comes in above keeps the focus where it was', async () => {
+    const Wide = ({ name }: { name: string }) => (
+      <p style={{ width: 2000 }}>{name}</p>
+    );
+    const wide = ['one', 'two'].map((id) =>
+      defineCase(Wide, { base: { name: 'Ann Lee' }, id, name: id }),
+    );
+    link('two');
+    const linked = start(undefined, { cases: wide, quietMs: 100 });
+    const button = () =>
+      linked.host.querySelector<HTMLElement>('.rcg-list button')!;
+    await until(button);
+    const first = button();
+    expect(first.textContent).toContain('two');
+    first.focus();
+    await until(() => button() !== first);
+    expect(button().textContent).toContain('one');
+    expect(document.activeElement).toBe(first);
+    expect(first.textContent).toContain('two');
+    await linked.done();
+  });
+
+  test('someone leaves while the page waits: nothing stays behind', async () => {
+    const held = start(({ length }) => length === 2 && held.show(false));
+    await until(held.away);
+    closing.pop()!();
+    const elsewhere = start();
+    await elsewhere.done();
+    expect(held.mounts).toHaveLength(2);
+    expect(held.reports).toEqual([]);
+    expect(held.host.querySelector('[data-chaos-cell]')).toBeNull();
+  });
+
+  test('the page waits for data as the open cell is measured', async () => {
+    link('one');
+    const calm = start();
+    await until(calm.verdict);
+    await calm.done();
+    // The open cell has its turn before the same cell in the grid.
+    let went = false;
+    const held = start((mounts) => {
+      if (went || mounts[mounts.length - 1] !== 'one/unbreakable') return;
+      went = true;
+      expect(
+        held.host.querySelector('.rcg-focus [data-chaos-cell]'),
+      ).toBeTruthy();
+      held.show(false);
+    });
+    await until(held.away);
+    await wait(100);
+    held.show(true);
+    await until(held.verdict);
+    await held.done();
+    expect(held.verdict()).toBe(calm.verdict());
+    expect(held.reports).toEqual(calm.reports);
+  });
+
+  // #104. An opened cell is compared with the base cell of its own row.
+  test('a replay link to the last row has its base cell checked first', async () => {
+    const plain = start();
+    await plain.done();
+    link('three');
+    const linked = start();
+    await linked.done();
+    await until(linked.verdict);
+    expect(linked.mounts[0]).toBe('three/base');
+    expect(linked.mounts.indexOf('three/unbreakable')).toBeLessThan(4);
+    expect(linked.reports).toEqual(plain.reports);
+    // Every cell once, and the open one in the panel too.
+    expect([...linked.mounts].sort()).toEqual(
+      [...plain.mounts, 'three/unbreakable'].sort(),
+    );
+  });
+
+  test('a click on the last row has its base cell checked next', async () => {
+    const plain = start();
+    await plain.done();
+    const clicked = start(({ length }) => {
+      if (length === 2)
+        [...clicked.host.querySelectorAll<HTMLElement>('.rcg-cell')]
+          .pop()!
+          .click();
+    });
+    await clicked.done();
+    await until(clicked.verdict);
+    expect(clicked.mounts[2]).toBe('three/base');
+    expect(clicked.reports).toEqual(plain.reports);
+    expect([...clicked.mounts].sort()).toEqual(
+      [...plain.mounts, 'three/unbreakable'].sort(),
+    );
+  });
 });
 
 describe('reach', () => {
