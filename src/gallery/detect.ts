@@ -18,6 +18,8 @@ export interface Detected {
   box?: Box;
   /** Tells apart findings of one kind on one element, such as two different crashes. */
   fingerprint?: string;
+  /** Where to look for the text that has to do with it, in turn. */
+  texts?: () => string[][];
 }
 
 interface Box {
@@ -131,6 +133,22 @@ class Context {
     return position === 'absolute' || position === 'fixed';
   }
 
+  /**
+   * The text in `el`, as lists to look through in turn: `cut`, the part of it
+   * that is known not to fit, then all of it. The widest line comes first,
+   * since that is what makes a table or a label wide.
+   */
+  textIn(el: Element, cut: TextRun[] = []): string[][] {
+    const width = (run: TextRun) =>
+      Math.max(...run.rects.map((r) => r.right - r.left));
+    return [cut, this.texts.filter((run) => el.contains(run.node))].map(
+      (runs) =>
+        [...runs]
+          .sort((a, b) => width(b) - width(a))
+          .map((run) => run.node.data),
+    );
+  }
+
   /** `box` cut down by every clipping element in `chain` (innermost first). */
   visible(box: Box, chain: Element[]): Box | undefined {
     let out = box;
@@ -176,7 +194,7 @@ function detectClipping(ctx: Context): Detected[] {
 
     // Only text counts: overflow from a positioned decoration is not a cut.
     const pad = paddingBox(el);
-    const cut = ctx.texts.some((run) => {
+    const cut = ctx.texts.filter((run) => {
       if (!el.contains(run.node)) return false;
       const between = ctx
         .ancestors(run.owner)
@@ -196,7 +214,7 @@ function detectClipping(ctx: Context): Detected[] {
         );
       });
     });
-    if (!cut) continue;
+    if (!cut.length) continue;
 
     const clamp = cs.getPropertyValue('-webkit-line-clamp');
     const ellipsis =
@@ -217,6 +235,7 @@ function detectClipping(ctx: Context): Detected[] {
       kind: 'clipped',
       element: el,
       detail: `text needs ${el.scrollWidth}×${el.scrollHeight}, has ${el.clientWidth}×${el.clientHeight}`,
+      texts: () => ctx.textIn(el, cut),
     });
   }
   return out;
@@ -229,7 +248,8 @@ function detectClipping(ctx: Context): Detected[] {
  */
 function detectOverflow(ctx: Context): Detected[] {
   const out: Detected[] = [];
-  const reported = new Set<Element>();
+  /** The text that spills, for each box already reported. */
+  const reported = new Map<Element, TextRun[]>();
   for (const run of ctx.texts) {
     let box: Element | undefined;
     for (const el of [run.owner, ...ctx.ancestors(run.owner)]) {
@@ -240,7 +260,7 @@ function detectOverflow(ctx: Context): Detected[] {
       }
       if (ctx.isOutOfFlow(el)) break; // positioned text is meant to sit outside
     }
-    if (!box || reported.has(box) || ctx.allows(box, 'overflow')) continue;
+    if (!box || ctx.allows(box, 'overflow')) continue;
     const edge = toBox(box.getBoundingClientRect());
     const spill = Math.max(
       ...run.rects.map((r) =>
@@ -252,12 +272,17 @@ function detectOverflow(ctx: Context): Detected[] {
         ),
       ),
     );
-    if (spill > TOLERANCE) {
-      reported.add(box);
+    if (spill <= TOLERANCE) continue;
+    const spilled = reported.get(box) ?? [];
+    spilled.push(run);
+    if (!reported.has(box)) {
+      const element = box;
+      reported.set(box, spilled);
       out.push({
         kind: 'overflow',
-        element: box,
+        element,
         detail: `text spills ${Math.round(spill)}px out of its box`,
+        texts: () => ctx.textIn(element, spilled),
       });
     }
   }
@@ -302,6 +327,7 @@ function detectEscapes(ctx: Context): Detected[] {
       kind: 'escapes-container',
       element: el,
       detail: `pokes ${Math.round(by)}px out of the ${Math.round(frame.right - frame.left)}px container`,
+      texts: () => ctx.textIn(el),
     });
   }
   return out;
@@ -401,6 +427,7 @@ function detectBrokenImages(ctx: Context): Detected[] {
       detail: `${src ? 'the image failed to load' : 'the image has no source'} and nothing replaced it${
         alt ? ` (the browser shows its alt “${snippet(alt)}”)` : ''
       }`,
+      texts: () => [src ? [src] : []],
     });
   }
   return out;
@@ -548,6 +575,37 @@ export function relativeRect(
     width: Math.round(r.right - r.left),
     height: Math.round(r.bottom - r.top),
   };
+}
+
+/**
+ * How far the cell is drawn outside each side of its container: whatever is in
+ * sight, meant or not. Something parked far off the page is not in sight.
+ */
+export function sticksOut(container: HTMLElement): Box {
+  const frame = toBox(container.getBoundingClientRect());
+  const out = { left: 0, top: 0, right: 0, bottom: 0 };
+  if (frame.right === frame.left) return out; // no layout, as in jsdom
+  const ctx = new Context(container);
+  const add = (box: Box, chain: Element[]) => {
+    const seen = ctx.visible(box, chain);
+    if (
+      !seen ||
+      seen.right < frame.left - 1000 ||
+      seen.bottom < frame.top - 1000
+    )
+      return;
+    out.top = Math.max(out.top, Math.ceil(frame.top - seen.top));
+    out.right = Math.max(out.right, Math.ceil(seen.right - frame.right));
+    out.bottom = Math.max(out.bottom, Math.ceil(seen.bottom - frame.bottom));
+    out.left = Math.max(out.left, Math.ceil(frame.left - seen.left));
+  };
+  for (const el of ctx.elements)
+    if (!ctx.isHidden(el))
+      add(toBox(el.getBoundingClientRect()), ctx.ancestors(el));
+  for (const run of ctx.texts)
+    for (const rect of run.rects)
+      add(rect, [run.owner, ...ctx.ancestors(run.owner)]);
+  return out;
 }
 
 /** Whether an id is one from useId (":r0:", "«r0»", "_r_0_"), or may be, by its look. */

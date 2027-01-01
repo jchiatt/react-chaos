@@ -6,5 +6,6 @@ orders-table      ✓     ✓          ✗1           ✓       ✓      ✓    
 ✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable
 
 ✗ orders-table × unbreakable: escapes-container table: pokes 161px out of the 320px container
+    in it: "Rechtsschutzversicherungsgesellschaftenvorstandsvorsitzender" (rows[].customer)
     rows = "1 row"
     replay ?gallery-seed=my-shop&gallery-case=orders-table&gallery-condition=unbreakable

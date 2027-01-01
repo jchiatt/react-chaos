@@ -39,6 +39,7 @@ test('nothing is missing', () => {
     '/releases/2.2',
     '/releases/2.3',
     '/releases/2.4',
+    '/releases/2.5',
   ]);
 });
 
@@ -162,6 +163,7 @@ test('a release promises a video only if its page has one', async () => {
       all.map((a) => [a.getAttribute('href')!, a.textContent!] as const),
     );
   expect(promises.map(([path]) => path)).toEqual([
+    '/releases/2.5',
     '/releases/2.4',
     '/releases/2.3',
     '/releases/2.2',
@@ -201,6 +203,35 @@ test('the hint in the report of 2.4 is not cut off before it says what to add', 
   await close();
 });
 
+test('only the marked lines on the page of 2.5 are new, and a phone shows all of them', async () => {
+  const before = readFileSync('src/output/2.4.0/bookings.txt', 'utf8');
+  const { page, close } = await open('/releases/2.5', {
+    viewport: { width: 360, height: 800 },
+  });
+  const outputs = await page.locator('.output').evaluateAll((all) =>
+    all.map((output) => {
+      const marked = output.querySelector('mark')?.textContent;
+      const text = output.textContent!;
+      return {
+        marked,
+        old: marked ? text.replace(`${marked}\n`, '') : text,
+        spill: output.scrollWidth - output.clientWidth,
+      };
+    }),
+  );
+  expect(outputs.map(({ marked }) => marked?.trim())).toEqual([
+    undefined,
+    'in it: "Maximiliana Wolfeschlegelsteinhausenbergerdorff" (rows[].guest) and 2 more',
+    expect.stringMatching(/^rows\[0\]: guest = "Rechts/),
+    'in it: text from rows[].guest and 2 more',
+  ]);
+  for (const { old, spill } of outputs) {
+    expect(before).toContain(old);
+    expect(spill).toBe(0);
+  }
+  await close();
+});
+
 test('an address that is not here', async () => {
   const { page, status, close } = await open('/no/such/page');
   expect(status).toBe(404);
@@ -216,6 +247,7 @@ test('the feed and the map', async () => {
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.2</link>');
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.3</link>');
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.4</link>');
+  expect(feed).toContain('<link>https://reactchaos.dev/releases/2.5</link>');
   expect(feed).toContain('runRecovery');
   expect(feed).not.toMatch(/(&lt;|<)(script|link rel)/);
   const map = await (await fetch(`${site}/sitemap-0.xml`)).text();

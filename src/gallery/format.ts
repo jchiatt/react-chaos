@@ -60,6 +60,7 @@ export function formatGallery(report: GalleryReport): string {
       lines.push(
         `✗ ${cell.case} × ${cell.condition}: ${finding.kind} ${finding.selector}: ${finding.detail}`,
       );
+      if (finding.rows) lines.push(`    ${finding.rows}`);
     }
     const values = describeValues(cell);
     if (values) lines.push(`    ${values}`);

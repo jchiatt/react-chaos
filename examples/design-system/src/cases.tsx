@@ -19,9 +19,14 @@ export const ANN_PHOTO =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56"><rect width="56" height="56" fill="#e4c7b1"/><circle cx="28" cy="22" r="10" fill="#8f3d1d"/><rect x="12" y="36" width="32" height="24" rx="12" fill="#8f3d1d"/></svg>',
   );
 
-/** Kiln UI's components and the props that hostile content goes into. */
+/**
+ * Kiln UI's components and the props that hostile content goes into. Each has
+ * an id and a name, because a production build shortens the components' own.
+ */
 export const cases = [
   defineCase(Button, {
+    id: 'button',
+    name: 'Button',
     base: { children: 'Save draft', variant: 'primary' },
     text: ['children'],
     width: 240,
@@ -29,27 +34,37 @@ export const cases = [
     skip: ['empty'],
   }),
   defineCase(Badge, {
+    id: 'badge',
+    name: 'Badge',
     base: { children: 'Handmade' },
     text: ['children'],
     width: 200,
   }),
   defineCase(Avatar, {
+    id: 'avatar',
+    name: 'Avatar',
     base: { name: 'Ann Lee', src: ANN_PHOTO },
     text: ['name'],
     images: ['src'],
     width: 120,
   }),
   defineCase(UserCard, {
+    id: 'user-card',
+    name: 'UserCard',
     base: { name: 'Ann Lee', email: 'ann@kiln.example', role: 'Admin' },
     text: ['name', 'email', 'role'],
     width: 320,
   }),
   defineCase(Toast, {
+    id: 'toast',
+    name: 'Toast',
     base: { message: 'Moved “Tidal Mug” to your bag.', action: 'Undo' },
     text: ['message', 'action'],
     width: 360,
   }),
   defineCase(Breadcrumbs, {
+    id: 'breadcrumbs',
+    name: 'Breadcrumbs',
     base: {
       items: [
         { label: 'Shop', href: '/shop' },
@@ -61,6 +76,8 @@ export const cases = [
     width: 360,
   }),
   defineCase(MembersTable, {
+    id: 'members-table',
+    name: 'MembersTable',
     base: {
       caption: 'Studio members',
       rows: [

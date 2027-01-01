@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.5.0
+
+When a long name makes your table too wide, or crashes it, the Disaster Gallery now names a field and shows the text it had put there. So you know which cell to look at.
+
+### A finding about a table shows the text that is in it
+
+For a table the report only said `rows = "1 row"`. A finding about rows now has one more line, in the printed report and in `<Gallery>`:
+
+```
+✗ orders-table × unbreakable: escapes-container table: pokes 161px out of the 320px container
+    in it: "Rechtsschutzversicherungsgesellschaftenvorstandsvorsitzender" (rows[].customer)
+    rows = "1 row"
+```
+
+After a crash, it shows the text that the error names and the field it comes from, or else what the condition wrote in the first row. Under `null-data` it names the fields that were `null`. This line never quotes your own rows, which may hold real names: where the text is yours, or was made from yours, you get the name of the field. Other parts of a report still can, as before: `overlap` and `truncated` quote the text on the screen. So test with rows that you made up. [The guide](https://reactchaos.dev/docs/disaster-gallery#what-a-finding-says-about-your-rows) has the rules.
+
+### In `<Gallery>`, a cell that sticks out no longer covers its own findings
+
+A table that was too wide was drawn over the words beside it. Now the panel makes room for all of the cell, and scrolls it where the screen is too narrow, such as on a phone. The cell is measured as before, so its verdict is the same.
+
+### `huge-data` gives rows with a `bigint` id their own ids
+
+It repeated a `bigint` id as it was, so React reported duplicate keys, and the gallery printed a `console-error` that was not your component's fault. The new rows now get new ids, as they do when the id is a number.
+
+### `defineCase` accepts a component typed `any`
+
+`data`, `text` and `keep` were refused with "Type 'string' is not assignable to type 'never'". That also happened when the import of the component did not resolve, or came from JavaScript without types, and the message hid the real cause. A misspelt name is still an error if the component has types.
+
+### Form fuzz says what to do about a hidden input that nobody types into
+
+If a field's input is `type="hidden"`, the report told you to name the input a person types into. That is right for a component library's number field, but a token has no such input. The message now gives both ways out:
+
+```
+? token unreached: its input is type="hidden", which form fuzz does not drive yet; name the input a person types into with fields: { token: '<selector>' }, or leave this field out with ignore: ['token'] if nobody types into it. That proves nothing.
+```
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change.
+
+- If you compare the printed report with a saved one, a finding about rows may have one new line right under it. It starts with `in it:` or with the name of the prop and a row, such as `rows[0]`. No other line changes, unless your rows have `bigint` ids.
+- In the data, such a finding has a new field, `rows`, with the same line. `values` is as it was.
+- If your rows have `bigint` ids, the `console-error` about duplicate keys under `huge-data` goes away. A test that was red only for that turns green. As with numbers and strings, each new row gets its own value in every field that is an id, `customerId` too. A component that looks up a customer by it must cope with one that it does not find.
+- If you have `<Gallery>` in a production build, give each case an `id` and a `name`. This is not new, but the guide did not say so: without them, minifiers change the names, the strings that the seed picks, and the replay links.
+- TypeScript no longer refuses `text`, `images`, `data` or `keep` on a component that takes no props at all. The report still names a `text` or `data` slot that has no value.
+- If you compare the printed form fuzz report with a saved one, the line about a field whose input is `type="hidden"` is longer. No other line of that report changes, and no verdict does.
+
 ## 2.4.0
 
 You can now give the Disaster Gallery a row just as your API sends it, with its dates and status codes. What it then finds is wrong with your component, and not with the text that the gallery wrote over `paid`.
