@@ -319,7 +319,7 @@ it('P2: a huge schema limit leaves out boundaries it cannot build, instead of th
   expect(report.ok).toBe(true);
 });
 
-it('a hidden input with the name says which option names the visible one', async () => {
+it('a hidden input with the name says how to name the visible one, or to leave the field out', async () => {
   const html = '<input name="x" type="hidden" value="Ann"><input class="seen">';
   const options = {
     html,
@@ -330,7 +330,7 @@ it('a hidden input with the name says which option names the visible one', async
   };
   const report = await fuzzForm(setup(options));
   expect(report.fields[0]!.reason).toBe(
-    'its input is type="hidden", which form fuzz does not drive yet; name the input a person types into with fields: { x: \'<selector>\' }',
+    "its input is type=\"hidden\", which form fuzz does not drive yet; name the input a person types into with fields: { x: '<selector>' }, or leave this field out with ignore: ['x'] if nobody types into it",
   );
   host!.remove();
   const mended = await fuzzForm(setup({ ...options, fields: { x: '.seen' } }));
@@ -343,6 +343,20 @@ it('a hidden input with the name says which option names the visible one', async
   expect(other.fields[0]!.reason).toBe(
     'its input is type="range", which form fuzz does not drive yet',
   );
+  host!.remove();
+  const token = {
+    html: '<input name="x"><input name="csrf-token" type="hidden" value="abc">',
+    schema: z.object({ x: z.string(), 'csrf-token': z.string() }),
+    valid: { x: 'Ann', 'csrf-token': 'abc' },
+  };
+  const unreached = await fuzzForm(setup(token));
+  expect(unreached.unreached).toEqual(['csrf-token']);
+  expect(unreached.fields[1]!.reason).toContain(
+    'fields: { "csrf-token": \'<selector>\' }, or leave this field out with ignore: ["csrf-token"] if',
+  );
+  host!.remove();
+  const without = await fuzzForm(setup({ ...token, ignore: ['csrf-token'] }));
+  expect(without.ok, formatFormFuzz(without)).toBe(true);
 });
 
 it('a field that formats on blur is a rewrite until `input` undoes it, as the guide says', async () => {

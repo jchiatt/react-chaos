@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CONDITIONS, planCell } from './conditions';
+import { sticksOut } from './detect';
 import { formatGallery } from './format';
 import {
   GALLERY_CASE_KEY,
@@ -420,6 +421,17 @@ function label(finding: GalleryFinding): string {
   }
 }
 
+function Detail({ finding }: { finding: GalleryFinding }) {
+  return (
+    <>
+      <span className="rcg-detail">
+        <code>{finding.selector}</code> {finding.detail}
+      </span>
+      {finding.rows && <span className="rcg-rows">{finding.rows}</span>}
+    </>
+  );
+}
+
 function Overlays({
   cell,
   highlight,
@@ -478,9 +490,7 @@ function FindingList({
               </span>
               <strong>{names.get(finding.case) ?? finding.case}</strong>
               <span className="rcg-under"> × {finding.condition}</span>
-              <span className="rcg-detail">
-                <code>{finding.selector}</code> {finding.detail}
-              </span>
+              <Detail finding={finding} />
             </button>
           </li>
         ))}
@@ -508,6 +518,9 @@ function FindingList({
   );
 }
 
+const STAGE_PADDING = 28;
+const NO_ROOM = { left: 0, top: 0, right: 0, bottom: 0 };
+
 function FocusPanel({
   focus,
   base,
@@ -529,6 +542,13 @@ function FocusPanel({
   const caseDef = cases.find((c) => c.id === focus.case);
   const host = useRef<HTMLDivElement>(null);
   const [cell, setCell] = useState<GalleryCell>();
+  /** Room around the checked cell for what sticks out of it. */
+  const [room, setRoom] = useState<typeof NO_ROOM>();
+  /** The same, with what has opened since. */
+  const [opened, setOpened] = useState<typeof NO_ROOM>();
+  /** Whether the panel is too narrow for that. */
+  const [scrolls, setScrolls] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string>();
   const [replays, setReplays] = useState(0);
   const optionsRef = useRef(options);
@@ -548,6 +568,7 @@ function FocusPanel({
     let cancelled = false;
     let mounted: MountedCell | undefined;
     setCell(undefined);
+    setRoom(undefined);
     setError(undefined);
     const target = host.current;
     const opts = { ...optionsRef.current, seed };
@@ -558,8 +579,9 @@ function FocusPanel({
         { plan, seed, options: opts, base: needsBase ? base : undefined },
         target,
       );
-      if (cancelled) mounted.unmount();
-      else setCell(mounted.cell);
+      if (cancelled) return mounted.unmount();
+      setRoom(sticksOut(target));
+      setCell(mounted.cell);
     }).catch((e: unknown) => !cancelled && setError(String(e)));
     return () => {
       cancelled = true;
@@ -572,6 +594,61 @@ function FocusPanel({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  // The cell scrolls only where the panel is too narrow for it, and only once
+  // it is checked: nothing around it may clip it while it is measured.
+  const checked = room !== undefined;
+  useEffect(() => {
+    const body = stage.current?.parentElement?.parentElement;
+    if (!checked || !body || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() =>
+      setScrolls(stage.current!.offsetWidth > body.clientWidth),
+    );
+    observer.observe(body);
+    observer.observe(stage.current!);
+    return () => {
+      observer.disconnect();
+      setScrolls(false);
+    };
+  }, [checked]);
+
+  // A box that scrolls cuts off what opens beside the cell later, such as a
+  // tooltip. So while that is open, the box reaches further out.
+  useEffect(() => {
+    const cell = host.current;
+    if (!scrolls || !cell) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        setOpened(sticksOut(cell));
+      }, 50);
+    };
+    const observer = new MutationObserver(look);
+    observer.observe(cell, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    // What CSS opens changes nothing in the DOM.
+    const events =
+      'pointerover pointerout focusin focusout transitionend animationend';
+    for (const type of events.split(' ')) cell.addEventListener(type, look);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      for (const type of events.split(' '))
+        cell.removeEventListener(type, look);
+      setOpened(undefined);
+    };
+  }, [scrolls]);
+  const out = (side: keyof typeof NO_ROOM) =>
+    Math.max((room ?? NO_ROOM)[side], (opened ?? NO_ROOM)[side]);
+  // Above and to the left it does so without moving the cell: that would take
+  // the button away from under the pointer, and close its tooltip.
+  const up = out('top') - (room ?? NO_ROOM).top;
+  const aside = out('left') - (room ?? NO_ROOM).left;
 
   const condition = CONDITIONS.find((c) => c.id === focus.condition);
   const link =
@@ -626,13 +703,36 @@ function FocusPanel({
       )}
       {error && <div className="rcg-problem">{error}</div>}
       <div className="rcg-focus-body">
-        <div className="rcg-focus-stage-wrap">
+        <div
+          className={`rcg-focus-stage-wrap${scrolls ? ' is-scrolling' : ''}`}
+          style={
+            up || aside
+              ? {
+                  margin: `${-up}px 0 0 ${-aside}px`,
+                  maxWidth: `calc(100% + ${aside}px)`,
+                  backgroundPosition: `${aside}px ${up}px`,
+                  pointerEvents: 'none', // what it reaches over can be pressed
+                }
+              : undefined
+          }
+        >
           <div
-            className="rcg-stage"
-            style={{ width: cell?.width ?? caseDef?.width }}
+            className="rcg-focus-room"
+            ref={stage}
+            style={{
+              paddingTop: STAGE_PADDING + out('top'),
+              paddingRight: STAGE_PADDING + out('right'),
+              paddingBottom: STAGE_PADDING + out('bottom'),
+              paddingLeft: STAGE_PADDING + out('left'),
+            }}
           >
-            <div className="rcg-host" ref={host} />
-            {cell && <Overlays cell={cell} highlight={focus.finding} />}
+            <div
+              className="rcg-stage"
+              style={{ width: cell?.width ?? caseDef?.width }}
+            >
+              <div className="rcg-host" ref={host} />
+              {cell && <Overlays cell={cell} highlight={focus.finding} />}
+            </div>
           </div>
         </div>
         <div className="rcg-focus-side">
@@ -670,9 +770,7 @@ function FocusPanel({
                       {finding.inBase && (
                         <span className="rcg-under"> (also in base)</span>
                       )}
-                      <span className="rcg-detail">
-                        <code>{finding.selector}</code> {finding.detail}
-                      </span>
+                      <Detail finding={finding} />
                     </button>
                   </li>
                 ))}

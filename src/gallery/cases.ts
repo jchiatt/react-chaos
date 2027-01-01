@@ -19,7 +19,10 @@ type RowField<T> =
 export interface CaseSpec<P> {
   /** The props that render the component normally. */
   base: P;
-  /** Unique in the gallery. Default: the component's name in kebab case. */
+  /**
+   * Unique in the gallery. Default: the component's name in kebab case. Give
+   * one where the gallery is in a production build, which shortens that name.
+   */
   id?: string | undefined;
   /** Default: the component's display name. */
   name?: string | undefined;
@@ -51,7 +54,7 @@ export interface CaseSpec<P> {
  * defineCase(Button, { base: { children: 'Save' }, text: ['children'] })
  * ```
  */
-export function defineCase<P extends object>(
+export function defineCase<P extends object = any>(
   component: ComponentType<P>,
   spec: CaseSpec<NoInfer<P>>,
 ): GalleryCase {

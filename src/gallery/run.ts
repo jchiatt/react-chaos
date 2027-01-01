@@ -23,6 +23,7 @@ import {
   type Detected,
 } from './detect';
 import { replayQuery } from './location';
+import { changesIn, textFrom } from './rows';
 import { isOwnChange, WATCHED, zoomText, type TextZoom } from './textZoom';
 import type {
   ConditionId,
@@ -518,6 +519,7 @@ async function check(
       element: container,
       detail: `rendering threw: ${messageOf(first)}`,
       fingerprint: messageOf(first),
+      texts: () => [[messageOf(first)]],
     });
   } else {
     if (!recorded.settled.done)
@@ -546,6 +548,7 @@ async function check(
           recorded.logged.length > 1 ? ` (${recorded.logged.length} calls)` : ''
         }: ${snippet(recorded.logged[0]!, 160)}`,
         fingerprint: recorded.logged[0]!,
+        texts: () => [[recorded.logged[0]!]],
       });
     if (options.axe) detected.push(...(await runAxe(options, container)));
   }
@@ -593,6 +596,7 @@ async function check(
       detail:
         count > 1 ? `${d.detail} (and ${count - 1} more like it)` : d.detail,
       ...(d.rule ? { rule: d.rule } : {}),
+      ...fromRows(plan, d),
       inBase: plan.condition !== 'base' && (base?.keys.has(key) ?? false),
       replay,
     }),
@@ -630,6 +634,17 @@ async function check(
       keys: new Set(groups.keys()),
     };
   return cell;
+}
+
+/** What a finding has to do with the case's rows. Of 500 rows, their number says more. */
+function fromRows(plan: CellPlan, d: Detected): { rows?: string } {
+  if (plan.condition === 'huge-data') return {};
+  const rows =
+    textFrom(plan, d.texts?.() ?? []) ??
+    (/^(crash|console-error|broken-image)$/.test(d.kind)
+      ? changesIn(plan)
+      : undefined);
+  return rows ? { rows } : {};
 }
 
 /**

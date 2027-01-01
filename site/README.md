@@ -20,7 +20,7 @@ npm run preview      # dist/, with the headers of vercel.json
 | `src/gibbon/`          | The music player on the front page, and the experiment around it                                         |
 | `src/content/docs/`    | The guides                                                                                               |
 | `samples/`             | Every piece of code the guides show                                                                      |
-| `src/output/`          | Every report the pages show, as the tools printed it                                                     |
+| `src/output/`          | Every report the pages show, as the tools printed it. `2.4.0/` is from that version on npm, and stays    |
 | `scripts/`             | The build: the videos, the examples, the security policy. Also the fonts and the share image, drawn once |
 | `../CHANGELOG.md`      | The text of `/releases`                                                                                  |
 | `src/data/videos.json` | Where the video of each release is, its size and hash, and its caption. The build fetches them           |

@@ -1,0 +1,177 @@
+---
+import Install from '../../components/Install.astro';
+import Output from '../../components/Output.astro';
+import PageCode from '../../components/PageCode.astro';
+import Release from '../../layouts/Release.astro';
+---
+
+<Release
+  release="2.5.0"
+  title="React Chaos 2.5 points at the text that broke your table"
+  description="When a table breaks on a long name, the Disaster Gallery now names a field of your rows, so you know which cell to look at."
+  heading="2.5 points at the text that broke your table"
+>
+  <Fragment slot="lead">
+    Your table looks fine until somebody has a very long name. The Disaster Gallery tries names like
+    that on your component, in a real browser, and finds what breaks. With 2.5 it also tells you
+    which field to look at.
+  </Fragment>
+
+  <h2>One finding, before and after</h2>
+  <div class="prose">
+    <p>
+      A table lists hotel bookings, each with a guest, a room and a request. Its test fails, because
+      the table does not fit on a phone. This is what 2.4 said:
+    </p>
+  </div>
+  <Output
+    file="2.4.0/bookings.txt"
+    from="✗ bookings-table × long-text"
+    to="✗ bookings-table × unbreakable"
+    label="The finding in 2.4"
+    wrap
+  />
+  <div class="prose">
+    <p>Which of the three texts is too wide? 2.5 has a line for that:</p>
+  </div>
+  <Output
+    file="samples/bookings.txt"
+    from="✗ bookings-table × long-text"
+    to="✗ bookings-table × unbreakable"
+    label="The finding in 2.5"
+    mark="in it:"
+    wrap
+  />
+
+  <h2>From the field to the fix</h2>
+  <div class="prose">
+    <p>So look for <code>guest</code> in the table:</p>
+  </div>
+  <PageCode file="disaster-gallery/BookingsTable.tsx" />
+  <div class="prose">
+    <p>
+      The cell with the guest’s name has <code>nowrap</code>. Let the name wrap, and let a single long
+      word break. The <code>minWidth</code> keeps short names in one piece:
+    </p>
+  </div>
+  <PageCode file="disaster-gallery/bookings-fixed.test.tsx" region="guest" />
+  <div class="prose">
+    <p>
+      The gallery puts long words in the other two fields as well. For those, put the table in a box
+      with <code>overflowX: 'auto'</code>, so that it scrolls when it has to.
+    </p>
+  </div>
+
+  <h2>After a crash, you see what was in the row</h2>
+  <div class="prose">
+    <p>The same test finds a crash too. Only the marked line is new:</p>
+  </div>
+  <Output
+    file="samples/bookings.txt"
+    from="✗ bookings-table × unbreakable"
+    to="✗ bookings-table × narrow"
+    label="The crash in 2.5"
+    mark="rows[0]:"
+    wrap
+  />
+  <div class="prose">
+    <p>
+      The error alone does not say what was undefined. Under <code>unbreakable</code> no text has a
+      space in it, and the new line shows how each began. So the guest had no second name, and <code
+        >initials</code> wants its first letter. The page would also crash for a guest who is called just
+      Sari. This takes the words that are there:
+    </p>
+  </div>
+  <PageCode file="disaster-gallery/bookings-fixed.test.tsx" region="initials" />
+  <div class="prose">
+    <p>With all of this mended, the test passes.</p>
+  </div>
+
+  <h2>Try it on your own table</h2>
+  <div class="prose">
+    <p>
+      This is the whole test. Change three things: the component, the row (with a made-up name), and in <code
+        >data</code> the name of the prop that holds your rows. The <code>seed</code> can be any word, and
+      decides which texts you get. <a href="/docs/disaster-gallery">The guide</a> has the install, and the
+      config that makes Vitest run it in a real browser.
+    </p>
+  </div>
+  <PageCode file="disaster-gallery/bookings.test.tsx" />
+
+  <h2>See it live</h2>
+  <div class="prose">
+    <p>
+      <code>&lt;Gallery&gt;</code> runs the same checks on a page, with your components live. <a
+        href="/examples/design-system?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=long-text"
+        >Open a table that is too wide</a
+      >. It checks six other components first, so the new line can take half a minute to appear
+      below the table.
+    </p>
+    <p>
+      In 2.4 a table this wide covered its own findings. Now there is room for all of it, and on a phone
+      it scrolls.
+    </p>
+  </div>
+
+  <h2>What the line leaves out</h2>
+  <div class="prose">
+    <p>
+      <strong>The new line does not quote your own rows.</strong> They may hold real names, and reports
+      end up in public issues. So it quotes only text that the gallery made up. Under <code
+        >narrow</code> your own row is shown in half the width, so you get only the name of the field:
+    </p>
+  </div>
+  <Output
+    file="samples/bookings.txt"
+    from="✗ bookings-table × narrow"
+    to="✗ bookings-table × font-200"
+    label="A finding about your own text"
+    mark="in it:"
+    wrap
+  />
+  <div class="prose">
+    <p>
+      <strong>The rest of a report still can.</strong> <code>overlap</code> and <code
+        >truncated</code> quote the text on the screen, and an error may too. So give the test a row that
+      you made up, and not a customer’s.
+    </p>
+    <p>
+      <strong>The new line is a pointer, and not proof.</strong> It names a field whose text is cut off or
+      spills out, or if there is none, the one with the longest line of text. A column beside it may be too wide as well.
+    </p>
+    <p>
+      <a href="/docs/disaster-gallery#what-a-finding-says-about-your-rows"
+        >What a finding says about your rows</a
+      > has all the rules.
+    </p>
+  </div>
+
+  <h2>Also in 2.5</h2>
+  <div class="prose">
+    <ul>
+      <li>
+        Rows with a <code>bigint</code> id get their own ids when the gallery makes 500 rows out of
+        them. React no longer reports duplicate keys that were not your fault.
+      </li>
+      <li>
+        <code>defineCase</code> takes a component typed <code>any</code>, such as one from a
+        JavaScript file without types.
+      </li>
+      <li>
+        <a href="/docs/form-fuzz">Form fuzz</a> says how to leave out a hidden field that nobody types into, such as a token.
+      </li>
+    </ul>
+  </div>
+
+  <h2>How to upgrade</h2>
+  <Install command="npm install react-chaos@latest" />
+  <div class="prose">
+    <p>
+      Nothing in your code has to change. If you compare the printed report with a saved one, some
+      findings have a line more: <a href="/releases#v2.5.0">the release notes</a> say which.
+    </p>
+    <p>
+      Found something? <a href="https://github.com/jchiatt/react-chaos/issues">Open an issue</a>.
+    </p>
+  </div>
+</Release>

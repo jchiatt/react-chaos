@@ -27,6 +27,23 @@ function setParam(key: string, value: string) {
   window.history.replaceState(window.history.state, '', url);
 }
 
+// Until 2.5 the cases had no ids of their own, and a production build made
+// them from its short names. A link from the last such page still opens its
+// cell. The case then keeps the old id, since that decides which text it gets.
+const OLD_IDS: Record<string, string> = {
+  bn: 'button',
+  rn: 'badge',
+  ln: 'avatar',
+  un: 'user-card',
+  hn: 'toast',
+  zn: 'breadcrumbs',
+  vn: 'members-table',
+};
+const linked = readGalleryReplayFromLocation().case ?? '';
+const shownCases = cases.map((c) =>
+  c.id === OLD_IDS[linked] ? { ...c, id: linked } : c,
+);
+
 function App({ axe }: { axe: AxeLike }) {
   const [mode, setMode] = useState<KilnMode>(readMode);
   const [seed, setSeed] = useState(
@@ -104,7 +121,7 @@ function App({ axe }: { axe: AxeLike }) {
       </section>
 
       <Gallery
-        cases={cases}
+        cases={shownCases}
         seed={seed}
         axe={axe}
         wrap={wrap}

@@ -59,14 +59,18 @@ members-table     ✓     ✗1         ✗1           ✓       ✓      ✓    
     items = "0 rows"
     replay ?gallery-seed=kiln-ui&gallery-case=breadcrumbs&gallery-condition=empty
 ✗ members-table × long-text: escapes-container table.kiln-table.is-buggy: pokes 488px out of the 520px container
+    in it: "Unfortunately we could not process your payment because the…" (rows[].email) and 4 more
     caption = "Maximiliana Wolfeschlegelsteinhausenbergerdorff", rows = "3 rows"
     replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=long-text
 ✗ members-table × unbreakable: escapes-container table.kiln-table.is-buggy: pokes 811px out of the 520px container
+    in it: "a3f9c2e1b7d4058f6e2a9c1b3d5f7e9a0c2e4f6a8b1d3f5e7a9c0b2d4f6…" (rows[].role) and 2 more
     caption = "Rechtsschutzversicherungsgesellschaftenvorstandsvorsitzender", rows = "3 rows"
     replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=unbreakable
 ✗ members-table × narrow: escapes-container table.kiln-table.is-buggy: pokes 14px out of the 260px container
+    in it: text from rows[].email and 8 more
     caption = "Studio members", rows = "3 rows"
     replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=narrow
 ✗ members-table × font-200: escapes-container table.kiln-table.is-buggy: pokes 30px out of the 520px container
+    in it: text from rows[].email and 8 more
     caption = "Studio members", rows = "3 rows"
     replay ?gallery-seed=kiln-ui&gallery-case=members-table&gallery-condition=font-200

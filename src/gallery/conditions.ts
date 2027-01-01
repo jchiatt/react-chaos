@@ -268,7 +268,7 @@ function hostileText(
   }
 }
 
-function isRows(value: unknown): value is unknown[] {
+export function isRows(value: unknown): value is unknown[] {
   return Array.isArray(value) && value.length > 0;
 }
 
@@ -277,7 +277,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A row's fields and their names. A row that is a plain value is one field, with no name. */
-const fieldsOf = (row: unknown): [string, unknown][] =>
+export const fieldsOf = (row: unknown): [string, unknown][] =>
   isRecord(row) ? Object.entries(row) : [['', row]];
 
 /** Whether a slot holds what it did: the same value, or rows with the same fields. */
@@ -337,9 +337,9 @@ function manyRows(base: unknown[]): unknown[] {
   const taken = new Map<string, Set<string>>();
   const idsOf = (row: Record<string, unknown>) =>
     Object.entries(row).filter(
-      (field): field is [string, string | number] =>
+      (field): field is [string, string | number | bigint] =>
         isIdentity(field[0]) &&
-        (typeof field[1] === 'string' || typeof field[1] === 'number'),
+        /^(string|number|bigint)$/.test(typeof field[1]),
     );
   for (const row of rows)
     if (isRecord(row))
@@ -379,7 +379,11 @@ function manyRows(base: unknown[]): unknown[] {
  *
  * A safe integer stays safe, as a number and as a string of digits.
  */
-function nthId(id: string | number, n: number): string | number {
+function nthId(
+  id: string | number | bigint,
+  n: number,
+): string | number | bigint {
+  if (typeof id === 'bigint') return id + BigInt(n * 100_000);
   if (typeof id === 'number') {
     const next = id + n * 100_000;
     return Number.isSafeInteger(id) && !Number.isSafeInteger(next)

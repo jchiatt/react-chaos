@@ -6,20 +6,25 @@ orders-table      ✓     ✗1         ✗1           ✗1      ✗1     ✗1   
 ✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable
 
 ✗ orders-table × long-text: crash :scope: rendering threw: TypeError: Cannot read properties of undefined (reading 'color')
+    rows[0]: customer = "Tallenna muutokset ja palaa…", status = "Enregistrer les modificatio…"
     rows = "1 row"
     replay ?gallery-seed=my-shop&gallery-case=orders-table&gallery-condition=long-text
     hint: add keep: ['fieldName'] to the case if a field holds codes, numbers or links.
           The text in customer and status was replaced.
           If the component breaks on text that people can write, mend it.
 ✗ orders-table × unbreakable: crash :scope: rendering threw: TypeError: Cannot read properties of undefined (reading 'color')
+    rows[0]: customer = "Rechtsschutzversicherungsge…", status = "maximiliana.wolfeschlegelst…"
     rows = "1 row"
     replay ?gallery-seed=my-shop&gallery-case=orders-table&gallery-condition=unbreakable
 ✗ orders-table × pseudo: crash :scope: rendering threw: TypeError: Cannot read properties of undefined (reading 'color')
+    rows[0]: customer, status = new text
     rows = "1 row"
     replay ?gallery-seed=my-shop&gallery-case=orders-table&gallery-condition=pseudo
 ✗ orders-table × emoji: crash :scope: rendering threw: TypeError: Cannot read properties of undefined (reading 'color')
+    rows[0]: customer, status = new text
     rows = "1 row"
     replay ?gallery-seed=my-shop&gallery-case=orders-table&gallery-condition=emoji
 ✗ orders-table × rtl: crash :scope: rendering threw: TypeError: Cannot read properties of undefined (reading 'color')
+    rows[0]: customer = "יעל כהן", status = "حفظ"
     rows = "1 row"
     replay ?gallery-seed=my-shop&gallery-case=orders-table&gallery-condition=rtl

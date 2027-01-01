@@ -452,11 +452,13 @@ async function fuzz(
     if ('reason' in type) {
       field.reason = type.reason;
       // Component libraries put the name on a hidden input beside the one
-      // that a person types into.
-      if ((el as HTMLInputElement).type === 'hidden')
-        field.reason += `; name the input a person types into with fields: { ${
-          /^[a-z_$][\w$]*$/i.test(name) ? name : JSON.stringify(name)
-        }: '<selector>' }`;
+      // that a person types into. A token has no such input.
+      if ((el as HTMLInputElement).type === 'hidden') {
+        const [key, item] = /^[a-z_$][\w$]*$/i.test(name)
+          ? [name, `'${name}'`]
+          : [JSON.stringify(name), JSON.stringify(name)];
+        field.reason += `; name the input a person types into with fields: { ${key}: '<selector>' }, or leave this field out with ignore: [${item}] if nobody types into it`;
+      }
       unreached.push(name);
       continue;
     }

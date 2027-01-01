@@ -1,5 +1,5 @@
 // What people come to do.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import videos from '../../src/data/videos.json';
 import { open, site, start, stop } from './serve';
@@ -186,6 +186,45 @@ describe('the examples', () => {
     await page.waitForURL(/\/docs\/disaster-gallery$/);
     await close();
   });
+
+  test('a link from the report in the guide opens its cell, with the same finding', async () => {
+    const said = readFileSync('src/output/gallery.txt', 'utf8');
+    const [, detail] = /button × long-text: .*: (.+)/.exec(said)!;
+    const [, link] = /replay (\S+=button\S+=long-text)/.exec(said)!;
+    const { page, close } = await open(`/examples/design-system${link}`);
+    await page.getByText(detail!).first().waitFor();
+    await page.getByText('Button', { exact: true }).first().waitFor();
+    // So does one from before the cases had ids, with the text of that time.
+    await page.goto(page.url().replace('=button&', '=bn&'));
+    await page
+      .getByText(/^Unfortunately we could not process your payment/)
+      .first()
+      .waitFor();
+    await close();
+  });
+
+  test.each([
+    { name: 'a desk', options: {} },
+    { name: 'a phone', options: phone },
+  ])(
+    'the page of 2.5 leads to a table whose findings can be read, on $name',
+    async ({ options }) => {
+      const { page, wrong, close } = await open('/releases/2.5', options);
+      await page.getByRole('link', { name: 'Open a table' }).click();
+      const line = page.locator('.rcg-focus').getByText(/^in it: .*email/);
+      await line.waitFor({ timeout: 80_000 }); // the rows above it are checked first
+      await line.scrollIntoViewIfNeeded();
+      // Nothing is drawn over it.
+      const covered = await line.evaluate((element) => {
+        const { left, top, height } = element.getBoundingClientRect();
+        const there = document.elementFromPoint(left + 5, top + height / 2);
+        return !element.contains(there);
+      });
+      expect(covered).toBe(false);
+      expect(wrong).toEqual([]);
+      await close();
+    },
+  );
 
   test('the form is fuzzed in the page', async () => {
     const { page, wrong, close } = await open('/examples/signup', {

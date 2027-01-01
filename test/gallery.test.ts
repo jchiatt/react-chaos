@@ -24,6 +24,7 @@ import {
 } from '../src/gallery/corpus';
 import { random } from '../src/gallery/random';
 import type { ConditionId } from '../src/gallery/types';
+import { changesIn, textFrom } from '../src/gallery/rows';
 import { buildReport, resolveConditions } from '../src/gallery/run';
 
 const Button = (props: { children: string; variant?: string }) =>
@@ -387,6 +388,18 @@ describe('the condition plan', () => {
     expect(new Set(own).size).toBe(own.length);
   });
 
+  test('huge-data gives a bigint id a new bigint, as it does a number', () => {
+    const big = 9007199254740993n; // not a safe integer
+    for (const samples of [[7n], [1n, 100_001n], [big], [7, 200_007n]]) {
+      const ids = manyIds(...samples);
+      expect(ids.slice(0, samples.length)).toEqual(samples);
+      expect(new Set(ids.map(String)).size).toBe(500);
+      expect(ids.map((id) => typeof id)).toEqual(
+        ids.map((_, i) => typeof samples[i % samples.length]),
+      );
+    }
+  });
+
   test('huge-data applies to a case that has 500 rows already', () => {
     const rows = Array.from({ length: 500 }, (_, i) => ({ id: `r${i}` }));
     const plan = planCell(
@@ -473,6 +486,22 @@ describe('cases', () => {
     expect(
       defineCase(UserCard, { base: {}, id: 'card', name: 'Card' }),
     ).toMatchObject({ id: 'card', name: 'Card' });
+  });
+
+  test('any component is accepted, and a typed one catches a misspelt name', () => {
+    // As when an import does not resolve, or comes from JavaScript without types.
+    const Untyped: any = () => null;
+    const base = { rows, caption: 'Members' };
+    const named = { base, text: ['caption'], data: ['rows'], images: ['src'], keep: ['name'] } as const; // prettier-ignore
+    expect(defineCase(Untyped, named)).toMatchObject(named);
+    // @ts-expect-error: no such prop
+    defineCase(Table, { base, data: ['rowz'] });
+    // @ts-expect-error: no such prop
+    defineCase(Table, { base, text: ['captoin'] });
+    // @ts-expect-error: no such field in the rows
+    defineCase(Table, { base, data: ['rows'], keep: ['nmae'] });
+    // @ts-expect-error: a prop is missing
+    defineCase(Table, { base: { rows } });
   });
 
   test('inferSlots reads text, images and data from args, and leaves the rest', () => {
@@ -705,6 +734,57 @@ describe('the report', () => {
     for (const line of rest) expect(line).toMatch(/^ {10}\S.{0,85}$/);
   });
 
+  test('a text that is in two fields, or in a text slot too, is laid at no one door', () => {
+    const List = (props: Record<string, unknown>) => String(props);
+    const row = { a: 'Mug', b: 'Mug', c: 'Bowl', d: 'Cup' };
+    const plan = (rows: object[], text: string[] = []) =>
+      planCell(defineCase(List, { base: { rows, title: 'Cup' }, text, data: ['rows'] }), 'narrow', 's'); // prettier-ignore
+    const from = (lists: string[][], ...args: Parameters<typeof plan>) =>
+      textFrom(plan(...args), lists);
+    expect(from([['mug ']], [row])).toBe(
+      'in it: text from rows[].a or rows[].b',
+    );
+    expect(from([['Mug']], [row, { c: 'Mug' }])).toBe('in it: text from rows');
+    expect(from([['Cup']], [row], ['title'])).toBe(
+      'in it: text from title or rows[].d',
+    );
+    // The first list with text of the case decides, also if it is not in a row.
+    expect(from([['Mugs'], ['Bowl', 'Mug', 'Cup']], [row])).toBe(
+      'in it: text from rows[].c and 2 more',
+    );
+    expect(from([['Cup'], ['Bowl']], [{ c: 'Bowl' }], ['title'])).toBe(
+      undefined,
+    );
+    expect(from([['Mugs for sale']], [row])).toBe(undefined);
+    expect(from([], [row])).toBe(undefined);
+  });
+
+  test('what a condition changed in rows with many fields stays one line', () => {
+    const wide = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`field${i}`, `text ${i}`]),
+    );
+    const said = (condition: ConditionId, rows: unknown[]) =>
+      changesIn(planCell(defineCase((_: any) => null, { base: { rows }, data: ['rows'] }), condition, 's')); // prettier-ignore
+    expect(said('pseudo', [wide, wide])).toBe(
+      `rows[0]: ${Object.keys(wide).slice(0, 8).join(', ')} = new text; and 4 more`,
+    );
+    expect(said('null-data', [wide])).toBe(
+      `rows[0]: ${Object.keys(wide).slice(0, 8).join(', ')} = null; and 4 more`,
+    );
+    // A field that only a later row has, rows that are plain text, no change.
+    expect(said('null-data', [{ a: 'x' }, { a: 'x', b: 'y' }])).toBe(
+      'rows[0]: a = null; rows[1]: b = null',
+    );
+    expect(said('null-data', ['x', 'y'])).toBe('rows[0] = null');
+    expect(said('pseudo', ['x', 'y'])).toBe('rows[0] = new text');
+    // What the gallery wrote is quoted, three of them at most.
+    expect(said('long-text', [wide])).toMatch(
+      /^rows\[0\]: (field\d = "[^"]+"(, |; )){3}and 9 more$/,
+    );
+    expect(said('rtl', ['x'])).toMatch(/^rows\[0\]: "[^"]+"$/);
+    expect(said('narrow', [wide])).toBe(undefined);
+  });
+
   test('a clean report is OK', () => {
     const report = buildReport(
       's',
@@ -741,5 +821,21 @@ describe('without a layout engine', () => {
     expect(report.problems).toEqual([
       'No layout engine: the container has no layout (0 px wide), so nothing was measured: run the gallery in a real browser (Vitest browser mode, Playwright), not jsdom or happy-dom.',
     ]);
+  });
+
+  test('<Gallery> opens a cell in jsdom', async () => {
+    const { Gallery } = await import('../src/gallery');
+    const { render, waitFor } = await import('@testing-library/react');
+    const { container, unmount } = render(
+      createElement(Gallery, { cases: [button], conditions: ['base'], replayLinks: false }),
+    ); // prettier-ignore
+    const find = (selector: string) =>
+      container.querySelector<HTMLElement>(selector);
+    await waitFor(() => expect(find('.rcg-cell.is-unreached')).not.toBeNull());
+    find('.rcg-cell')!.click();
+    await waitFor(() => expect(find('.rcg-focus .rcg-verdict')).not.toBeNull());
+    expect(find('.rcg-problem')!.textContent).toMatch(/^No layout engine/);
+    expect(container.querySelectorAll('.rcg-problem')).toHaveLength(1);
+    unmount();
   });
 });

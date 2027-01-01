@@ -7,15 +7,27 @@ interface Props {
   label: string;
   from?: string;
   to?: string;
+  /** Marks the lines with these words. */
+  mark?: string;
+  /** Wraps long lines where there is no room, for a part with no table in it. */
+  wrap?: boolean;
 }
-const { file, label, from, to } = Astro.props;
-const lines = output(file, from, to).split('\n');
+const { file, label, from, to, mark, wrap } = Astro.props;
+const text = output(file, from, to);
+if (mark && !text.includes(mark)) throw new Error(`"${mark}" not in ${file}`);
+const lines = text.split('\n').map((line) => ({
+  parts: line.split('✗'),
+  indent: `--indent: ${/^ */.exec(line)![0].length + 2}ch`,
+  marked: !!mark && line.includes(mark),
+}));
 ---
 
-<pre class="output not-content" tabindex="0" role="region" aria-label={label}><code>{
-  lines.map((line, i) => (
-    <Fragment>{i > 0 && '\n'}{line.split('✗').map((part, j) => <Fragment>{j > 0 && <b>✗</b>}{part}</Fragment>)}</Fragment>
-  ))
+<pre class:list={['output not-content', { wraps: wrap }]} tabindex="0" role="region" aria-label={label}><code>{
+  lines.map(({ parts, indent, marked }, i) => {
+    const Line = marked ? 'mark' : wrap ? 'span' : Fragment;
+    const style = wrap ? { style: indent } : {};
+    return <Fragment>{i > 0 && '\n'}<Line {...style}>{parts.map((part, j) => <Fragment>{j > 0 && <b>✗</b>}{part}</Fragment>)}</Line></Fragment>;
+  })
 }</code></pre>
 
 <style is:global>
@@ -35,5 +47,20 @@ const lines = output(file, from, to).split('\n');
   .output b {
     color: var(--alarm);
     font-weight: 700;
+  }
+  .output mark {
+    color: inherit;
+    background: var(--ground);
+    font-weight: 700;
+  }
+  /* A line that goes on starts a little further in than the line itself. */
+  .output.wraps :is(span, mark) {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 100%;
+    padding-inline-start: var(--indent);
+    text-indent: calc(-1 * var(--indent));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 </style>

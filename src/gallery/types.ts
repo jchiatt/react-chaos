@@ -84,6 +84,13 @@ export interface GalleryFinding {
   /** The axe rule id, for `axe` findings. */
   rule?: string;
   /**
+   * What the case's rows have to do with it, as the report prints it: the text
+   * from them that is in the element or the error, `in it: "…" (rows[].title)`,
+   * or for a crash without any, what the condition put in them,
+   * `rows[0]: title, status = null`.
+   */
+  rows?: string;
+  /**
    * The same finding (kind, rule and element) is in this case's `base` cell,
    * so it is a bug of the component, not of this condition. Counted once.
    */

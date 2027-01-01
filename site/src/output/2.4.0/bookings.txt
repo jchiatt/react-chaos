@@ -1,0 +1,22 @@
+Disaster gallery, seed "motel": 1 cases × 12 conditions. 7 clean, 4 broken, 0 unreached, 1 n/a. 4 findings. NOT OK
+
+case \ condition  base  long-text  unbreakable  pseudo  emoji  rtl  empty  null-data  huge-data  img-404  narrow  font-200
+bookings-table    ✓     ✗1         ✗1           ✓       ✓      ✓    ✓      ✓          ✓          —        ✗1      ✗1
+
+✓ clean  ✗ broken (count new to this column)  ? unreached, proves nothing  — not applicable
+
+✗ bookings-table × long-text: escapes-container table: pokes 223px out of the 320px container
+    rows = "1 row"
+    replay ?gallery-seed=motel&gallery-case=bookings-table&gallery-condition=long-text
+✗ bookings-table × unbreakable: crash :scope: rendering threw: TypeError: Cannot read properties of undefined (reading '0')
+    rows = "1 row"
+    replay ?gallery-seed=motel&gallery-case=bookings-table&gallery-condition=unbreakable
+    hint: add keep: ['fieldName'] to the case if a field holds codes, numbers or links.
+          The text in guest, room and request was replaced.
+          If the component breaks on text that people can write, mend it.
+✗ bookings-table × narrow: escapes-container table: pokes 25px out of the 160px container
+    rows = "1 row"
+    replay ?gallery-seed=motel&gallery-case=bookings-table&gallery-condition=narrow
+✗ bookings-table × font-200: escapes-container table: pokes 31px out of the 320px container
+    rows = "1 row"
+    replay ?gallery-seed=motel&gallery-case=bookings-table&gallery-condition=font-200

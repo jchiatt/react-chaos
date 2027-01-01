@@ -68,9 +68,11 @@ Install `axe-core` and pass it as `axe` to have every cell checked for accessibi
 
 ## Look at it yourself
 
-`<Gallery>` runs the same checks on a page of your own, with every component live and what broke outlined in red. Click a cell to open it alone. The `replay` link in a report opens the same cell.
+`<Gallery>` runs the same checks on a page of your own, with every component live and what broke outlined in red. Click a cell to open it alone, with all that sticks out of it. The `replay` link in a report opens the same cell.
 
 <Sample file="disaster-gallery/page.tsx" region="page" />
+
+If that page is in a production build, give each case an `id` and a `name`. Without them the gallery uses the component's name, and minifiers change those. The seed then picks other strings than in your test, and a `replay` link from the test does not open its cell.
 
 [This one is live](/examples/design-system). It has seven components with one bug each, and in a test it prints this:
 
@@ -205,6 +207,18 @@ All measurements allow 1 px for rounding. Text that is cut off at the top or the
 - **`crash`** shows the error in its cell, and the other cells still run.
 - **`console-error`** listens while the cell mounts: its first render and the effects of that. What is logged later, from a timer or another cell, goes to the console as always.
 
+### What a finding says about your rows
+
+A table that sticks out does not show which text made it so wide. So, from react-chaos 2.5 on, a finding about rows has a line of its own under it:
+
+- **`in it: "…" (rows[].customer)`** is a text from your rows that is in the element, or in the message of the error, and the field it comes from. If the element holds more than one, it is one that is itself cut off or spills out, or else the one with the longest line. `and 4 more` counts the others. It is not proof: a column beside it may be too wide as well.
+- **`rows[0]: customer = "…", status = "…"`** is what the condition wrote, when the component crashed and the message names no text. Each field stands once, with the first row that has it.
+- **`rows[0]: status = null; rows[1]: title = null`** does the same for the fields that `null-data` made `null`.
+
+If two fields hold the same text, the line names both, since either may be the one. With three or more it names only the prop. Only text that the gallery made up is quoted in this line. Your rows may hold real names and addresses, and a report is easily pasted somewhere public. So the conditions that keep your text, or only change it (`base`, `narrow`, `font-200`, `pseudo` and `emoji`), name the field and leave out the text: `in it: text from rows[].email`, or `rows[0]: customer, status = new text` after a crash. For text it did not change, the gallery looks for all of it in one place, so `Mug` is not found in `Mug shop`.
+
+There is no such line for `huge-data`, where the number of rows is what counts, and none for `truncated` and `overlap`, which quote the text already. They quote it also when it is your own, and the message of an error may too. So test with names and addresses that you made up.
+
 ### How a finding names its element
 
 By its id if you wrote one, and otherwise by its tag and its classes. Many libraries make up an id each time a component mounts. A selector with one would change from run to run, so those are left out. So is every id with a digit in it, and every id from `useId`.
@@ -219,8 +233,8 @@ It cannot tell a made-up id without a digit from yours in these cases, and then 
 
 The other way round, an id of yours may be left out. That can happen if the first render has another version of the component in that element's place, such as the one for phones, with an id from `useId`. The finding is still reported, under its tag and its classes.
 
-Elements without an id of yours can end up with the same selector. If one of them is broken in `base` and another only under a condition, the second is marked as in `base`. An id of your own on each, without a digit, keeps them apart.
+Elements without an id of yours can end up with the same selector. A fault that `base` has too is counted once for all of them, so a second element's own fault may show up only once the first is mended. Open the cell in `<Gallery>`, and `(and 1 more like it)` says that there are more. The printed report shows only a mark in that column. An id of your own on each, without a digit, keeps them apart.
 
 ### The report as data
 
-`runGallery` resolves to plain data. `cells` has every cell, with its status, the values it got, its findings and the stack of a crash. A finding has a selector, a box measured from the corner of the cell, a detail and a replay link. `findings` lists each finding once: one that `base` has already is left out of the other columns. `problems` is for mistakes in the cases, and `summary` has the counts.
+`runGallery` resolves to plain data. `cells` has every cell, with its status, the values it got, its findings and the stack of a crash. A finding has a selector, a box measured from the corner of the cell, a detail and a replay link, and `rows` if it has [a line about your rows](#what-a-finding-says-about-your-rows). `findings` lists each finding once: one that `base` has already is left out of the other columns. `problems` is for mistakes in the cases, and `summary` has the counts.
