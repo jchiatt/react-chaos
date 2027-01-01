@@ -1,6 +1,6 @@
 {
   "name": "react-chaos",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Chaos engineering for React: find out what one crash takes down, what a bad response leaves blank, which layouts break on real content, and where forms disagree with their schema.",
   "license": "MIT",
   "repository": {
