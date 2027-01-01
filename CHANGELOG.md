@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.3
+
+One fix for the Disaster Gallery on a page, `<Gallery>`, when you pass `axe`. It took gigabytes of memory in Firefox, and it could report small links and buttons as too close together when they were not.
+
+### `axe` no longer takes the grid's own cells for buttons of yours
+
+Every cell of the grid is a button, so that you can open it. One of axe's rules, `target-size`, checks that small links and buttons have room around them. It counted the cell as one more button, right around your component. `runGallery` has no such cells and was never affected. In `<Gallery>` three things went wrong:
+
+- **Memory and time.** With a long list of links, axe worked out what each of them leaves free of the cell, again and again. In our [example](https://reactchaos.dev/examples/design-system) the breadcrumbs under `huge-data` blocked the page for most of the run, and Firefox grew to about 5 GB. A browser tab on a phone may not survive that. The whole run now stays at about 0.7 GB, and takes 9 seconds instead of about 50 in Firefox, and 8 instead of about 30 in Chromium.
+- **False findings.** A link less than 24 px high could be reported as `axe: target-size`, however far it was from the next one.
+- **Missed findings.** With very many links, axe gave up on the rule, and the gallery does not show what axe leaves undecided.
+
+Now axe does not count the cells. For you, your keyboard and a screen reader they are buttons all the time, and you can open them during the run as before.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change. `runGallery` works as before. If you pass `axe` to `<Gallery>`, a `target-size` finding can go away or, with very many links, come up. On this rule it now says what `runGallery` says.
+
 ## 2.5.2
 
 Two fixes for the Disaster Gallery on a page, `<Gallery>`. A page that waits for data no longer stops it or spoils its report, and a cell that you open during the run shows its findings at once.

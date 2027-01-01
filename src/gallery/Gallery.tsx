@@ -28,6 +28,7 @@ import {
 } from './run';
 import { GALLERY_CSS } from './styles';
 import type {
+  AxeLike,
   ConditionId,
   GalleryCase,
   GalleryCell,
@@ -102,6 +103,32 @@ class Presence {
 }
 
 /**
+ * A cell of the grid is a button, and to axe's `target-size` a button around
+ * or beside the component is one more target that its links and buttons are too
+ * close to. With hundreds of links, working that out takes axe most of a
+ * minute and gigabytes of memory. So axe is not told. Only axe: on the page the
+ * cells stay buttons, or a screen reader would miss them while the grid runs.
+ */
+function alone(axe: AxeLike, grid: HTMLElement | null): AxeLike {
+  return {
+    async run(context, options) {
+      const cells = [...(grid?.querySelectorAll('.rcg-cell') ?? [])];
+      for (const cell of cells)
+        cell.getAttribute = (name) =>
+          name === 'role'
+            ? null
+            : Element.prototype.getAttribute.call(cell, name);
+      try {
+        return await axe.run(context, options);
+      } finally {
+        for (const cell of cells)
+          delete (cell as Partial<Element>).getAttribute;
+      }
+    },
+  };
+}
+
+/**
  * Measures a cell in its turn and hands it to `keep`. A hidden cell has no
  * layout, so one that was hidden meanwhile is measured again once the gallery
  * is back. It waits for that out of the line: other galleries go on.
@@ -122,7 +149,11 @@ async function measure(
       if (!host) throw new Error('react-chaos: a gallery cell has no slot');
       const { left } = page;
       const dropped = () => signal.aborted || page.left !== left;
-      const cell = await mountCell({ ...run, dropped }, host).catch(
+      const { axe } = run.options;
+      const options = axe
+        ? { ...run.options, axe: alone(axe, host.closest('.rcg')) }
+        : run.options;
+      const cell = await mountCell({ ...run, options, dropped }, host).catch(
         (error: unknown) => {
           if (!dropped()) throw error;
         },
