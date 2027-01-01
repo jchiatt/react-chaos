@@ -1,0 +1,86 @@
+WEBVTT
+
+00:00:01.200 --> 00:00:03.872
+This table of hotel bookings looks fine.
+
+00:00:03.892 --> 00:00:08.910
+Then a guest has a very long name, and on a
+phone the table no longer fits.
+
+00:00:09.783 --> 00:00:15.015
+React Chaos is a library that tests how a React
+page copes when something goes wrong.
+
+00:00:15.363 --> 00:00:19.205
+Its Disaster Gallery tries long text
+like that on your own table,
+
+00:00:19.225 --> 00:00:21.713
+in a real browser, and marks what breaks.
+
+00:00:22.417 --> 00:00:24.869
+Here the table is too wide.
+
+00:00:24.999 --> 00:00:28.769
+Before this release, the report said that,
+and you had to find out why.
+
+00:00:29.081 --> 00:00:30.677
+Guest, room or request?
+
+00:00:31.867 --> 00:00:35.847
+Now it also shows a text from the
+table, and names its field:
+
+00:00:35.867 --> 00:00:38.767
+guest. So find guest in your code:
+
+00:00:38.787 --> 00:00:41.191
+its cell keeps the name on one line.
+
+00:00:41.211 --> 00:00:43.217
+Let it wrap, and let a long word break.
+
+00:00:44.217 --> 00:00:46.949
+The line is a pointer, not proof:
+
+00:00:46.969 --> 00:00:49.007
+another column may be too wide as well.
+
+00:00:49.321 --> 00:00:52.199
+Here, with that cell mended,
+it names the room.
+
+00:00:52.533 --> 00:00:55.177
+So the table goes into a box that scrolls.
+
+00:00:56.567 --> 00:00:58.699
+Another condition crashes the table.
+
+00:00:59.009 --> 00:01:02.881
+The error says that something was
+undefined, but not what.
+
+00:01:02.901 --> 00:01:06.556
+Now you see the row it got, with
+each text cut short.
+
+00:01:06.626 --> 00:01:10.687
+Here no text has a space, so the guest
+has no second name, and the
+
+00:01:10.707 --> 00:01:12.587
+code wants its first letter.
+
+00:01:12.607 --> 00:01:14.447
+Use the words that are there.
+
+00:01:14.467 --> 00:01:16.447
+With all this mended, the test passes.
+
+00:01:17.517 --> 00:01:20.279
+Install React Chaos from npm.
+
+00:01:20.299 --> 00:01:24.359
+The guide, with a test to copy,
+is at reactchaos.dev.

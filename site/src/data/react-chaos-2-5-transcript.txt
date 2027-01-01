@@ -1,0 +1,24 @@
+React Chaos 2.5: transcript
+
+One narrator (a synthetic voice). The times are where each scene starts.
+
+0:00  A table, and a very long name
+This table of hotel bookings looks fine. Then a guest has a very long name, and on a phone the table no longer fits.
+
+0:09  The Disaster Gallery tries such names on your table
+React Chaos is a library that tests how a React page copes when something goes wrong. Its Disaster Gallery tries long text like that on your own table, in a real browser, and marks what breaks.
+
+0:22  Too wide, but which text is it?
+Here the table is too wide. Before this release, the report said that, and you had to find out why. Guest, room or request?
+
+0:31  The new line names the field, and that leads to the cell
+Now it also shows a text from the table, and names its field: guest. So find guest in your code: its cell keeps the name on one line. Let it wrap, and let a long word break.
+
+0:43  A pointer, not proof
+The line is a pointer, not proof: another column may be too wide as well. Here, with that cell mended, it names the room. So the table goes into a box that scrolls.
+
+0:56  After a crash: what was in the row
+Another condition crashes the table. The error says that something was undefined, but not what. Now you see the row it got, with each text cut short. Here no text has a space, so the guest has no second name, and the code wants its first letter. Use the words that are there. With all this mended, the test passes.
+
+1:17  Install it
+Install React Chaos from npm. The guide, with a test to copy, is at reactchaos.dev.
