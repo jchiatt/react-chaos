@@ -1,6 +1,6 @@
 ---
 title: Bad responses
-description: Give a page one bad response at a time, in a test, and see which parts of it go blank.
+description: Give a page one bad response at a time, in a test. See which parts of it go blank, and read what the others tell people.
 ---
 
 import { Mark } from '../../../components/Mark';
@@ -31,9 +31,47 @@ The dashboard is still mounted, but nothing is in it. Say what is wrong in its p
   title="dashboard.test.tsx"
 />
 
-Now the test passes. A message is all it asks for.
+Now the test passes. A message is all it asks for, so read next what yours says.
 
 The responses here come from [Mock Service Worker](https://mswjs.io) (MSW). Any stub works, as long as it can call `served` when it answers.
+
+## Read what people read
+
+A test that passes can hide a wrong message. Here a request for orders fails, and the page treats that like an empty list:
+
+<Sample file="bad-responses/words.test.tsx" region="orders" />
+
+Nothing is blank, so the test passes. But people with ten orders read that they have none.
+
+No test can know which words are right. You can, if you see them. So import `formatWords` from `react-chaos/experiment` too, and add one line at the end of your test:
+
+```ts
+expect(formatWords(report)).toMatchInlineSnapshot();
+```
+
+Run the test once on your machine. Vitest or Jest writes into your file what people read under each bad response:
+
+<Sample
+  file="bad-responses/words.test.tsx"
+  region="line"
+  title="page.test.tsx"
+/>
+
+This page has three mistakes, and every part of it has content. The failed request looks like an empty list. A missing name became `undefined`. And when the picks fail, they vanish and nobody is told.
+
+Mend what is wrong and run the test again. It fails, because the words have changed. Run it with `-u` to write the new ones: `npx vitest run -u`, or `npx jest -u`. Then commit the lines with the test. Whoever reviews a change to a message sees it there, and a message that changes by accident fails the test. It needs react-chaos 2.7 or newer.
+
+How to read it:
+
+- **Only what differs from the normal page is there**, by part. A new line comes with the line before it, such as its heading. A `/` stands between two lines, and `…` for lines that are as usual. What went away is told where nothing new took its place.
+- **`the rest of the page`** is all that stands in no `<SteadyState>`. A fallback that took the place of a part is there, and so is a dialog or a toast in a portal.
+- **`gone from the page`** means that nobody sees the part. Look at the rest of the page for what people read in its place.
+- **`No word is different: nobody is told.`** That is right for a request that the page can do without, such as a tracking call.
+- **Square brackets** hold what is no text: `[image: Ada]` is an image with that `alt`, `[loading]` is a part with only a sign that it loads, and `[no words]` one with something else to see, such as a chart.
+
+It judges nothing: whether a report is `ok` does not depend on the words. If you use no snapshots, print them with `console.log(formatWords(report))`.
+
+**A clock, a date or a random tip** has other words each time, and then the test fails for no reason. Give it a fixed value in the test. For the date, that is `vi.setSystemTime('2027-01-02')` before the run, and `vi.useRealTimers()` after it. The same goes for a page that shows one message after another: wait for the last one in the [`ready`](#if-the-page-takes-more-than-one-step) of that response.
 
 ## Test your own page
 
@@ -111,7 +149,7 @@ The same goes for a `<Suspense>` around a part. While a response does not come, 
 
 Say a page shows "Loading", then "Checking your saved profile", and then nothing. The test cannot tell the second message from a last word. It judges the page once it has been quiet for 150 ms, which is a guess, and a slow machine can take longer for a step.
 
-So say what the page should show in the end, in the `ready` of that response. The one above waits for `Your orders are not available.` It may take about `timeoutMs`, plus a short grace. If the message does not come, the report says so. It also checks the words of your message, which nothing else here does. The parts are judged after it as always, so a blank part is still found.
+So say what the page should show in the end, in the `ready` of that response. The one above waits for `Your orders are not available.` It may take about `timeoutMs`, plus a short grace. If the message does not come, the report says so. The parts are judged after it as always, so a blank part is still found.
 
 ## Read the report
 
@@ -132,6 +170,8 @@ The findings say what is wrong with a part, and with which responses:
 - **`empty`** means there is nothing left on the whole page. `mayFall` does not allow that.
 - **`escaped`** means an error got past every boundary, and the whole page went down with it.
 
+Parts that one response broke in the same way are one finding. If they are `gone`, look whether only one of them failed and took the others along, because they share an error boundary. Then give it one of its own. If you list them all in `mayFall`, the test no longer sees that.
+
 A row ends in one of four outcomes: `held`, `broken`, `escaped` or `unreached`. An `unreached` row proves nothing, and a problem above the table says why. Only a report with no problems, where every row is `held`, is `ok`.
 
 **A row that is `held` can have notes.** They do not make it fail, so a test that passes does not show them: the tests here print the report only when something is wrong. While you write a test, print it once with `console.log(formatBadResponses(report))`. Look twice at a note that you did not expect:
@@ -144,7 +184,7 @@ The [API reference](/docs/api#runbadresponsesapp-options) has the options and th
 
 ## What it cannot do
 
-- **It does not see some content.** That is what you put in a portal, in a closed shadow root, or on the page with CSS alone, such as a background or an icon font. Give such an icon a `role="img"` and a label.
+- **It does not see some content.** That is what you put in a portal, in a closed shadow root, or on the page with CSS alone, such as a background or an icon font. Give such an icon a `role="img"` and a label. Only `formatWords` reads what is in a portal.
 - **It cannot be told that a part is rightly empty**, such as a badge with no messages. Mark something larger, such as the header around the badge. And if your page shows nothing on purpose when a list is empty, leave that response out: it is not a bad one.
 - **A skeleton without text looks blank.** Give it `aria-busy="true"`. A screen reader needs that too.
 - **Its marks are part of the page.** While it runs, an empty `<template>` stands before and after every part. Styles such as `:first-child` can then match something else. The other tests and your app never have them.
@@ -153,13 +193,15 @@ The [API reference](/docs/api#runbadresponsesapp-options) has the options and th
 ### When it can say OK and be wrong
 
 - **`ready` came too soon.** If it does not wait, or waits for a word that was there from the start, a part that comes with the data may be missing from the report. See that every part of your page has a column.
-- **The words are wrong.** Any content passes: "Loading" for ever, or `Welcome back, undefined`. Give the response a [`ready`](#if-the-page-takes-more-than-one-step) that waits for the right words. Without it, only a part that never changed leaves [a note](#read-the-report). One that goes from "Loading" to "Still loading" leaves none.
-- **The page was not finished.** It showed something else first, such as "Checking your saved profile", and was judged there. The report has no note about that. Only a [`ready`](#if-the-page-takes-more-than-one-step) for that response finds it. A client that tries again later than `timeoutMs` is not finished either: turn retries off.
+- **The words are wrong.** Any content passes: "You have no orders yet" after a failed request, "Loading" for ever, or `Welcome back, undefined`. [Read the words](#read-what-people-read) once, and keep them in the test.
+- **The page was not finished.** It showed something else first, such as "Checking your saved profile", and was judged there. The report has no note about that. [The words](#read-what-people-read) show it, and only a [`ready`](#if-the-page-takes-more-than-one-step) for that response mends it. A client that tries again later than `timeoutMs` is not finished either: turn retries off.
 - **A cache was full before the test began**, such as from another test in the same file. Then nothing had to load on the normal page either, and all there is to see is the note that nothing changed. [Print the report once](#read-the-report) to find it.
 - **A cache was read late.** The report finds what a cache kept by how a part looks at the very first. It misses a page that says "Loading" first and shows what was kept a moment later, in an effect. It also misses a part that looks the same while it loads as with its data, or as after the earlier response. [Make the cache anew](#if-your-app-has-a-cache) for each mount, and neither can happen.
-- **`mayFall` allows too much.** Nobody looks whether a fallback really stands there, unless the whole page is empty. A `ready` that waits for the fallback does.
+- **`mayFall` allows too much.** The report does not say whether a fallback really stands there, unless the whole page is empty. [The words](#read-what-people-read) do, under `the rest of the page`.
 - **Something is left.** A heading over an empty list is content. To test the list, mark the list alone. The same goes for a chart that keeps its axes.
 - **People cannot see it.** Something transparent, off the screen, covered or of no size counts as content, and so does a table cell when its `<col>` is collapsed. What `display: none` or `visibility: hidden` hides does not. But in jsdom, a class hides something only if the test loads its style sheet, and Vitest leaves style sheets empty unless you set `css: true`.
+
+**If `ready` fails with the normal responses**, look where your client gets `fetch`. Some keep it when they are made, as Supabase's does, and MSW can only replace it before that. Call `server.listen()` at the top of a setup file, and not in `beforeAll`: that runs after your app is imported.
 
 ### What changes by itself
 

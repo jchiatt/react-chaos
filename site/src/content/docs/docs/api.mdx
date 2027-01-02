@@ -142,7 +142,13 @@ The report is plain data:
 
 ### `formatBadResponses(report)`
 
-That report as text.
+That report as text. Parts that broke in the same way are printed together. `report.findings` has each by itself.
+
+### `formatWords(report)`
+
+What people read under each bad response, where it is not what they read with the normal ones, as text for an inline snapshot. It starts and ends with a line break, so that the quotes of the snapshot stand alone. It judges nothing. [The guide](/docs/bad-responses#read-what-people-read) shows how to use it. Needs react-chaos 2.7 or newer.
+
+Give it the report itself. The words are in `words` of each row, which is not enumerable: the report compares and prints as it did before 2.7, and a copy or JSON of it has no words.
 
 ## `react-chaos/gallery`
 

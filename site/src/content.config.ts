@@ -24,7 +24,13 @@ export const collections = {
             taken.add(free);
             return `${tag} id="${free}"`;
           };
-        const all = [...releases(await readFile(file, 'utf8')).entries()];
+        // The changelog may already have the next version, before its release.
+        const { version } = JSON.parse(
+          await readFile(new URL('../package.json', config.root), 'utf8'),
+        ) as { version: string };
+        const sections = releases(await readFile(file, 'utf8'));
+        const newest = sections.findIndex((part) => part.version === version);
+        const all = [...sections.slice(Math.max(newest, 0)).entries()];
         for (const [order, { version, notes }] of all.reverse()) {
           const { html } = await renderMarkdown(notes);
           store.set({

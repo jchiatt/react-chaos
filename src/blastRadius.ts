@@ -437,18 +437,20 @@ const notUp = (fault: string, ids: string[]) =>
   `Before "${fault}" was injected, "${ids.join('", "')}" was not up as in the baseline, so it was not judged.`;
 
 /**
- * Whether a region of `row` may be down because it was down before the crash,
- * so that nobody judged it. A report says that only in its problems.
+ * The regions of `row` that may be down because they were down before the
+ * crash, so that nobody judged them. A report says that only in its problems.
  */
-export function holdsUnjudged(row: SweepRow, problems: string[]): boolean {
-  const down = Object.keys(row.regions).filter(
-    (id) => row.regions[id] === 'down',
-  );
+export function unjudged(row: SweepRow, problems: string[]): string[] {
+  if (row.outcome === 'unreached') return [];
   const [start, end] = notUp(row.fault, ['\0']).split('\0') as [string, string];
-  return (
-    row.outcome !== 'unreached' &&
-    (down.some((id) => problems.includes(notAvailable(id))) ||
-      problems.some((text) => text.startsWith(start) && text.endsWith(end)))
+  const late = problems
+    .filter((text) => text.startsWith(start) && text.endsWith(end))
+    .map((text) => `"${text.slice(start.length, -end.length)}"`);
+  return Object.keys(row.regions).filter(
+    (id) =>
+      row.regions[id] === 'down' &&
+      (problems.includes(notAvailable(id)) ||
+        late.some((ids) => ids.includes(`"${id}"`))),
   );
 }
 
@@ -709,13 +711,12 @@ async function waitForQuiet(
   quietMs: number,
   timeoutMs: number,
 ): Promise<boolean> {
-  const start = Date.now();
+  const poll = startPolling();
   let seen = recorder.version;
-  let quietSince = start;
+  let quietSince = 0;
   let quietPolls = 0;
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    const now = Date.now();
+    const now = await poll();
     if (recorder.version !== seen) {
       seen = recorder.version;
       quietSince = now;
@@ -723,8 +724,26 @@ async function waitForQuiet(
     } else if (++quietPolls >= 3 && now - quietSince >= quietMs) {
       return true;
     }
-    if (now - start >= timeoutMs) return false;
+    if (now >= timeoutMs) return false;
   }
+}
+
+/**
+ * Each call waits 10 ms and says how many are over since the start. It does not
+ * read the date, which a test may hold still or move on. A test may also hold
+ * `performance` still, or move the timers by hand without it, but a wait that
+ * is over has taken its 10 ms.
+ */
+export function startPolling(): () => Promise<number> {
+  let passed = 0;
+  let last = performance.now();
+  return async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const now = performance.now();
+    passed += Math.max(10, now - last);
+    last = now;
+    return passed;
+  };
 }
 
 export function describeError(error: unknown): string {

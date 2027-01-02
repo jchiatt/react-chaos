@@ -5,6 +5,7 @@ import {
   ExperimentRoot,
   firstLine,
   idsInTreeOrder,
+  startPolling,
   type BlastRadiusRegion,
   type BlastRadiusUnmount,
 } from './blastRadius';
@@ -15,6 +16,8 @@ import {
   isHiddenFromOutside,
   isInvisibleFromOutside,
   lookBetween,
+  wordsBetween,
+  wordsElsewhere,
   type Content,
   type Marks,
 } from './screen';
@@ -138,6 +141,26 @@ export interface BadResponsesRow {
    */
   kept: string[];
   findings: BadResponsesFinding[];
+  /**
+   * What people read under this response where it is not what they read with
+   * the normal ones, in tree order, the rest of the page last. Not in a row
+   * that is `escaped` or `unreached`. `formatWords` prints it. It is not
+   * enumerable: a report that you compare or print stays as it is without it,
+   * and a copy does not have it.
+   */
+  words?:
+    | {
+        /** The region, without the regions inside it, or null for what is in none. */
+        region: string | null;
+        /**
+         * What it says, with a line for each block. Empty when it is blank, and
+         * null when nobody sees it.
+         */
+        text: string | null;
+        /** What it says with the normal responses, or null when nobody sees it. */
+        normally: string | null;
+      }[]
+    | undefined;
 }
 
 export interface BadResponsesReport {
@@ -163,6 +186,9 @@ export interface BadResponsesReport {
 /** How each region looks, by id, and the rest of the page, under ''. */
 type Looks = ReadonlyMap<string, string>;
 
+/** What each region says that is seen, by id, and the rest of the page, under ''. */
+type Words = ReadonlyMap<string, string>;
+
 /** How the page of one bad response began and ended. */
 interface Visit {
   response: string;
@@ -175,6 +201,7 @@ interface Normal {
   /** Those that had content, one of each id. Only these are judged. */
   regions: LiveRegion[];
   looks: Looks;
+  words: Words;
   /** How its first commit looked. */
   atFirst: Looks;
   /** Whether nothing was on the page, as when all of it is in a portal. */
@@ -369,7 +396,7 @@ export async function runBadResponses(
       }
       checkUnique(page.regions(), problems);
       const judged = judge(name, mayFall, known, page);
-      return {
+      const row: BadResponsesRow = {
         response: name,
         ...judged,
         changed,
@@ -378,6 +405,11 @@ export async function runBadResponses(
           .filter((id) => judged.regions[id] === 'up'),
         kept: kept.filter((id) => judged.regions[id] === 'up'),
       };
+      if (row.outcome !== 'escaped') {
+        const value = compareWords(known.words, page.words());
+        Object.defineProperty(row, 'words', { value });
+      }
+      return row;
     };
 
     let row: BadResponsesRow;
@@ -443,6 +475,8 @@ class Page {
   private servedAtOnce = false;
   /** How the first commit looked. */
   atFirst: Looks | undefined;
+  /** What stood in the document before the app was mounted. */
+  private before: ReadonlySet<Node> = new Set();
   private readonly start = createRef<HTMLTemplateElement>();
   private readonly end: { current: HTMLTemplateElement | null } = {
     current: null,
@@ -450,6 +484,7 @@ class Page {
 
   around(app: ReactElement): ReactElement {
     const { recorder } = this;
+    this.before = everythingIn(document.body);
     return createElement(
       ChaosContext.Provider,
       { value: { sweep: recorder } },
@@ -480,6 +515,15 @@ class Page {
     const start = this.start.current;
     const end = this.end.current;
     return start && end ? { start, end } : undefined;
+  }
+
+  /** Leads from the start of each region to its end. */
+  private get inner(): ReadonlyMap<Node, Node> {
+    return new Map(
+      this.regions().flatMap(({ marks }) =>
+        marks ? [[marks.start, marks.end] as const] : [],
+      ),
+    );
   }
 
   contentOf({ marks }: LiveRegion): Content {
@@ -513,10 +557,7 @@ class Page {
   looks(): Looks {
     const page = this.marks;
     const regions = this.regions();
-    const inner = new Map<Node, Node>();
-    for (const { marks } of regions) {
-      if (marks) inner.set(marks.start, marks.end);
-    }
+    const inner = this.inner;
     const looks = new Map<string, string>();
     looks.set('', page ? lookBetween(page, inner) : '');
     for (const region of regions) {
@@ -530,6 +571,32 @@ class Page {
       looks.set(id, look.join('|'));
     }
     return looks;
+  }
+
+  /** What people read now. A region that nobody sees has no entry. */
+  words(): Words {
+    const page = this.marks;
+    const words = new Map<string, string>();
+    if (!page) return words;
+    const { inner } = this;
+    const seen = this.regions().filter((region) => !this.isHidden(region));
+    for (const id of idsInTreeOrder(seen, 'region', this.recorder)) {
+      const regions = seen.filter((region) => region.id === id);
+      const said = joinLines(
+        ...regions.map(({ marks }) =>
+          marks ? wordsBetween(marks, page, inner) : '',
+        ),
+      );
+      const contents = regions.map((region) => this.contentOf(region));
+      const wordless = contents.includes('full')
+        ? '[no words]'
+        : contents.includes('loading')
+          ? '[loading]'
+          : '';
+      words.set(id, said || wordless);
+    }
+    const elsewhere = wordsElsewhere(page, inner, this.before);
+    return words.set('', joinLines(wordsBetween(page, page, inner), elsewhere));
   }
 
   /**
@@ -632,8 +699,9 @@ class Page {
   }
 
   async waitForServed(timeoutMs: number): Promise<void> {
-    const start = Date.now();
-    while (!this.timesServed && Date.now() - start < timeoutMs) await pause();
+    const poll = startPolling();
+    let now = 0;
+    while (!this.timesServed && now < timeoutMs) now = await poll();
   }
 
   /**
@@ -648,15 +716,14 @@ class Page {
     timeoutMs: number,
     done: () => boolean,
   ): Promise<string | undefined> {
-    const start = Date.now();
+    const poll = startPolling();
     let looks = this.looks();
     let { timesServed } = this;
-    let quietSince = start;
+    let quietSince = 0;
     let quietPolls = 0;
     for (;;) {
-      await pause();
-      const now = Date.now();
-      const late = now - start >= timeoutMs;
+      const now = await poll();
+      const late = now >= timeoutMs;
       const before = looks;
       looks = this.looks();
       const moving = differs(before, looks);
@@ -704,7 +771,28 @@ async function failureOf(
   }
 }
 
-const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
+const joinLines = (...texts: string[]) => texts.filter(Boolean).join('\n');
+
+/** The parts that do not say the same, those of the normal page first. */
+function compareWords(
+  normal: Words,
+  now: Words,
+): NonNullable<BadResponsesRow['words']> {
+  const ids = new Set([...normal.keys(), ...now.keys()]);
+  ids.delete('');
+  return [...ids, ''].flatMap((id) => {
+    const text = now.get(id) ?? null;
+    const normally = normal.get(id) ?? null;
+    return text === normally ? [] : [{ region: id || null, text, normally }];
+  });
+}
+
+function everythingIn(root: Node): ReadonlySet<Node> {
+  const walker = document.createTreeWalker(root);
+  const nodes = new Set<Node>();
+  while (walker.nextNode()) nodes.add(walker.currentNode);
+  return nodes;
+}
 
 /** A look without its numbers, so that a clock or a counter is no change. */
 const steady = (look: string | undefined) => look?.replace(/\d+/g, '0');
@@ -804,6 +892,7 @@ function describeNormal(
       return region ? [region] : [];
     }),
     looks: page.looks(),
+    words: page.words(),
     atFirst: page.atFirst ?? new Map(),
     blank: page.isBlank(),
   };
