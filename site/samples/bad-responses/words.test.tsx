@@ -93,6 +93,7 @@ test('the page holds when a response is bad', async () => {
   });
   // #region line
   expect(report.ok, formatBadResponses(report)).toBe(true);
+  // #region words
   expect(formatWords(report)).toMatchInlineSnapshot(`
     "
     orders fail
@@ -105,5 +106,6 @@ test('the page holds when a response is bad', async () => {
       the rest of the page: nothing new, but this is gone: "Picked for you: Rug"
     "
   `);
+  // #endregion words
   // #endregion line
 });
