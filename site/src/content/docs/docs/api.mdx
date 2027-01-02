@@ -169,3 +169,32 @@ It needs a real browser, and brings no dependency of its own. [The guide](/docs/
 | `formFuzzCommands`       | The browser commands to register in your Vitest config.                 |
 | `vitestDriver(commands)` | Types through Playwright's keyboard, in a test.                         |
 | `pageDriver()`           | Types from inside a page, for a demo.                                   |
+
+## `react-chaos/old-tab`
+
+It runs in Node, in a Playwright test, and uses the Playwright that you have. It brings no dependency, and does not load React. [The guide](/docs/old-tab) starts with a test. Needs react-chaos 2.6 or newer.
+
+### `runOldTab(browser, options)`
+
+Plays a journey in a tab that was open during a deploy, and resolves to a report. `browser` is the one of your test, or anything else whose `newPage()` gives a new page each time.
+
+| Option    | Meaning                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `open`    | Required. Opens the page and types what a person would. The deploy comes right after it.                                                                                       |
+| `action`  | Required. What the person does next, such as a click that loads a dialog.                                                                                                      |
+| `ready`   | Required. Returns the locator of what they wanted. It may not be on the screen before the action.                                                                              |
+| `keep`    | Required. Returns the locator of a field whose content has to survive, or a list of them. `() => []` if nothing typed matters.                                                 |
+| `recover` | What a person presses if `ready` does not come, such as the app's own "Reload" button. It runs as soon as the page is at rest, unless the page has loaded again by then.       |
+| `missing` | What your host answers for a file that is gone: `['404']`, or `['page']` for 200 with the app's page. Both by default.                                                         |
+| `screen`  | `true` keeps the text that came onto the screen after the action in the report, such as an error. It can be private, and reports end up in logs, so it is left out by default. |
+| `timeout` | How long to wait for `ready`, in milliseconds. Default 5000. The whole run stops after five times this.                                                                        |
+
+All of them are called with the page, and `open`, `action` and `recover` may be async. `open` runs once for each journey, which is up to four times. `action` runs up to seven times, as it is done again after a reload.
+
+The report is plain data:
+
+<Sample file="api/old-tab.ts" region="report" />
+
+### `formatOldTab(report)`
+
+That report as text.

@@ -5,6 +5,7 @@ export const reactChaos = [
   ['experiment', 'experiment.ts'],
   ['gallery', 'gallery/index.ts'],
   ['forms', 'forms.ts'],
+  ['old-tab', 'old-tab.ts'],
 ]
   .map(([entry, file]) => ({
     find: new RegExp(`^react-chaos/${entry}$`),

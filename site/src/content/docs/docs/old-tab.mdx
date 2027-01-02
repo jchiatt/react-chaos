@@ -1,0 +1,167 @@
+---
+title: Old tabs
+description: Deploy while somebody has your app open, in a Playwright test, and see whether they can go on and still have what they typed.
+---
+
+import { Mark } from '../../../components/Mark';
+import Output from '../../../components/Output.astro';
+import Sample from '../../../components/Sample.astro';
+
+Somebody is filling in your form. You deploy, and the files of the old version are gone from your server. Then they press a button whose dialog is loaded on demand. Its file is not there any more. Some apps go blank at that moment, and the form is gone with them. Others say "Try again", and that can never work.
+
+A test on a fresh page does not find this, because a fresh page has the new files. `runOldTab` plays it in a Playwright test, with one ordinary build of your app. It needs react-chaos 2.6 or newer.
+
+```sh
+npm install --save-dev react-chaos @playwright/test
+npx playwright install chromium
+```
+
+Here it is for the [signup example](/examples/signup?rules=planted&deploy=try), which loads its club rules on demand, as many apps do with a dialog. You can try a deploy there yourself:
+
+<Sample file="old-tab/signup.spec.ts" title="signup.spec.ts" />
+
+It fails, and prints this:
+
+<Output file="old-tab.txt" label="The signup form in an old tab" wrap />
+
+The form is gone, and the name with it. Only the bar on top is left, which is not part of the app. [Further down](#mend-it) is what to do about it.
+
+:::caution[Use a server and an account that are there for tests]
+`open` runs up to four times, and `action` up to seven. If the action saves, orders or mails something, it does so each time.
+
+Reports end up in the logs of your builds, so a report has no words from your page. It calls a field what your test calls it. To read what came onto the screen, such as an error, add `screen: true` to the options where only you read the log.
+:::
+
+## Test your own app
+
+**Use a build.** The dev server has other files than your visitors get. Playwright can build and serve it, here as Vite does:
+
+<Sample file="old-tab/playwright.config.ts" title="playwright.config.ts" />
+
+- **`open`** opens the page and types what a person would. The deploy comes right after it.
+- **`action`** is what they do next: open a dialog, or follow a link to another page. Keep it to that one step. After a reload it is done again.
+- **`ready`** is what they wanted. Name something that only the action brings.
+- **`keep`** names the fields whose content has to survive, one or a list. If nothing typed matters, such as when a link leaves the form behind, say so with `() => []`.
+
+If your app offers a button for this moment, such as "A new version is out. Reload", say that they press it:
+
+<Sample file="old-tab/options.ts" region="recover" />
+
+### Behind a login
+
+`runOldTab` opens pages of its own with the test's `browser`, so what is in `use` applies to them: `baseURL`, a device, headers, and a [login that Playwright saved](https://playwright.dev/docs/auth):
+
+<Sample file="old-tab/options.ts" region="signed-in" />
+
+What you did to the test's own `page` does not reach them. If your tests make their pages in another way, pass that in place of `browser`: `{ newPage: () => … }`. It has to give a new page each time.
+
+## Mend it
+
+**Reload the page once, and put back what was typed.** That brings the new version, and the file with it. The signup example does this with `?rules=mended`, and then the test passes in Chromium, Firefox and WebKit:
+
+<Sample file="examples/signup/src/afterDeploy.ts" title="afterDeploy.ts" />
+
+Use it as `lazy(() => afterDeploy(() => import('./Rules')))`, and call `restoreDraft` once the form is on the page. Put an error boundary around the part, for the day when the reload does not help.
+
+**That form leaves its values to the browser. If yours keeps them in React state**, writing into the fields does not help: the next render empties them again. Leave out what has to do with the draft, and keep the state itself:
+
+<Sample file="old-tab/state.tsx" region="state" />
+
+Either way the draft lies in the tab's `sessionStorage`. Leave out passwords, and remove it once the form is sent.
+
+This is what we saw other ways do, in a tab from before a deploy:
+
+| What the app does                                                                                           | What the person meets                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nothing                                                                                                     | The crash takes the page, or your router shows its error screen. What was typed is gone.                                                                                                                                                                            |
+| An error boundary with "Try again"                                                                          | The rest of the page stands, and the form with it. The button never works: the file does not come back. `React.lazy` also keeps its first error, but making a new one does not help here either.                                                                    |
+| Trying the import again a few times                                                                         | The same, later. It is good against a bad connection, and not against a deploy.                                                                                                                                                                                     |
+| A reload on [`vite:preloadError`](https://vite.dev/guide/build#load-error-handling), as in the docs of Vite | They can go on, and what was typed is gone unless you keep it. If the reload gets the old page out of a cache, it may reload for ever. The docs of Vite say how to prevent that: send the HTML with `Cache-Control: no-cache`. A limit of one reload helps as well. |
+| A message with a "Reload" button                                                                            | They choose the moment. Keep what was typed here too.                                                                                                                                                                                                               |
+
+Or let your host keep the files of earlier versions for some days. Then nothing goes missing, and there is nothing to mend until they are deleted. Some hosts offer this, often as "skew protection". This test cannot see it: for the test, the files are always gone.
+
+### What routers do by themselves
+
+Tried in January 2027, each in a small app. We compared each with two real builds that took each other's place, and did the same with apps built by Vite, webpack, Rspack, Parcel, esbuild and Astro.
+
+- **React Router 8.5, framework mode**: a link to a page whose file is gone reloads the page that the person is on. They have to follow the link a second time, and what was typed is gone.
+- **React Router 8.5, as a library**: a route's `lazy` shows the error screen of the router, or your `errorElement`.
+- **TanStack Router 1.172**: a link to a page whose script is gone reloads once, and the new page is there. If the page has a stylesheet of its own that is gone too, Vite reports that one first. The router does not take it for a missing file, and shows its error. In Chromium this was so when the host answered 404. Firefox and WebKit did the same with either answer. A reload on `vite:preloadError` helped.
+- **Next.js 16.5, App Router**: a link gets an answer from the new build, sees that it is another one, and loads the whole page. A panel made with `next/dynamic` shows "This page couldn’t load".
+
+## Read the report
+
+Each row is one kind of deploy, in a page of its own:
+
+- **`the missing files answer 404`**.
+- **`the missing files answer 200 with the app's page`**. Many hosts of single-page apps send the app's page for every address they do not know. The browser then gets HTML in place of a script, and an app can fail in another way than with a 404. In Chromium, a Next.js panel said "Loading…" for ever. If your host sends `X-Content-Type-Options: nosniff` with its pages, this answer has it too, and with that the panel showed an error. If your host answers 404, leave this row out: `missing: ['404']`.
+- **`no reload loop, when a reload still gets the old page`**. That happens when the HTML comes out of a cache. Nobody can go on then, so this row only looks at two things: that the page stops reloading, and that it is not blank. The first line of the report counts it apart from the others, as `no reload loop`.
+
+A row ends in one of three ways:
+
+- <Mark kind="up" label="held" /> The person got what they wanted, and what was
+  typed is still there. In the last row it only means that the page came to
+  rest. The report says how often the page loaded again, and whether they had to
+  click a second time.
+- <Mark kind="broken" label="broken" /> The findings say how.
+- <Mark kind="unknown" label="unreached" /> It proves nothing, and the report
+  says why.
+
+| Finding | Means                                                                                |
+| ------- | ------------------------------------------------------------------------------------ |
+| `stuck` | `ready` never came, with the action done a second time if the page had loaded again. |
+| `lost`  | A field of `keep` is empty, has other content, or is not there any more.             |
+| `loop`  | The page loaded again four times or more after one action.                           |
+| `blank` | There is nothing to see on the screen.                                               |
+
+Only a report with no problems, where every row held, is `ok`. The [API reference](/docs/api#react-chaosold-tab) has its shape.
+
+### When nothing was tested
+
+These are problems, and a report with a problem is never `ok`:
+
+- **The action loads no file that the tab did not have already.** A preload or a prefetch may have brought it, such as for every link on the screen. Then an old tab can do this too, and there is nothing to test.
+- **All of its files come from another origin**, such as a CDN. Only files of the page's own origin go missing. Test a build that serves its own files.
+- **A service worker is registered.** It may hold the files, and Playwright does not see what it answers. Block it with `serviceWorkers: 'block'` in `use`.
+- **The action loads a whole new page.** That one comes from the new build.
+- **The journey does not work without a deploy.** It is tried that way first.
+
+A row is `unreached` when
+
+- the old tab asked for none of the files that the action loads,
+- `ready` came without them and without a reload, or
+- the tab fetched the next page as HTML by script, as Astro's `<ClientRouter>` does, and that page names a missing file. The page of a new version names files of its own, and then all is well. One build cannot show that.
+
+The second one is often an error screen. React Router's shows the name of the missing file in a heading, so `getByRole('heading', { name: 'Reports' })` also finds `/assets/Reports-B1x.js`. Use `exact: true`.
+
+## What it cannot see
+
+- **Other files.** Images, fonts, JSON and WebAssembly stay where they are.
+- **What changed between the versions.** The new build is the same as the old one. An API that gives other data now, or a draft that the new form cannot read, goes unnoticed. So does a Server Action of an older build.
+- **Your host.** It does not know whether your host deletes old files, or how it answers for them.
+
+### When it can say OK and be wrong
+
+- **Only some files are gone.** Here every file is gone that the tab has not loaded. Most deploys change a few, and an app may handle one missing file in another way than all of them.
+- **`ready` is there without working**, such as the frame of a dialog with nothing in it. Name what people came for.
+- **Something typed is not in `keep`.** With `() => []`, the report ends with a line that nobody looked.
+- **The page's data comes late and overwrites a field.** The fields are read once `ready` is there. If the data can take a few seconds, name in `ready` something that is there only once it has come.
+- **Only the field was looked at.** Some forms show the old text and have forgotten it. To find that, send the form in a test of its own.
+
+### When it can say broken and be wrong
+
+- **Your app asks which version is online right before it loads something**, such as from `/version.json`, and loads the page again if it is a new one. That is a good way to do it, but there is only one build here, so the answer is always that nothing changed. An app that asks every few minutes has a gap between two times, and there the finding is right.
+- **Your host keeps the files of earlier versions.** Then they are not gone, until it deletes them.
+- **Your host never gives one of the two answers.** Leave that one out with `missing`.
+- **Something takes longer than `timeout`**, such as an app that tries an import again for ten seconds and then reloads.
+
+## How it works
+
+After `open`, every script and stylesheet of the page's own origin that the tab has not loaded yet counts as gone. That lasts until the page really loads again: then the tab is on the new version, and every file is there.
+
+First it plays the journey without a deploy, to see that `ready` comes and which files the action loads. Then it plays it once for each row. If the page loads again, it waits until the page is at rest and does the action again, as a person would, unless `ready` comes by itself.
+
+It waits up to `timeout` for `ready`, 5 seconds unless you change it, and stops after five times that, `open` included. So a broken app has its report before Playwright ends the test, which is after 30 seconds. An app that is fine takes about 10 seconds. If you need a longer `timeout`, give the test more time too, with `test.setTimeout`.
+
+**Next.js** asks for the data of a page with a header called `RSC`. In an old tab, that request gets a page of HTML, and Next loads the whole page. It does the same when two real builds take each other's place. We compare the two with the newest Next.js before each release.

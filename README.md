@@ -6,12 +6,13 @@
 
 You have error boundaries, and have probably never seen them work. React Chaos makes the parts you choose throw while they render, so you see what a crash does to the page before your users do. It is off until you turn it on. The same seed breaks the same parts every time, so any failure can be replayed.
 
-It also answers four questions your tests may not ask:
+It also answers five questions your tests may not ask:
 
 - **[What does one crash take down with it?](#measuring-the-blast-radius)**
 - **[Which part goes blank when a response is bad?](#finding-blank-parts-bad-responses)**
 - **[Which layouts break on real content?](#finding-layout-breakage-the-disaster-gallery)**
 - **[Where does a form disagree with its schema?](#fuzzing-forms)**
+- **[What does a deploy do to a tab that is open?](#deploying-under-an-open-tab)**
 
 Try it on [reactchaos.dev](https://reactchaos.dev), a page you can break. The [guides](https://reactchaos.dev/docs) there have tests to copy.
 
@@ -21,7 +22,7 @@ Try it on [reactchaos.dev](https://reactchaos.dev), a page you can break. The [g
 npm install --save-dev react-chaos
 ```
 
-It works with React 18 and 19, and comes as ESM and CommonJS with TypeScript types. The answers to the four questions need version 2.1 or later, and the one about bad responses needs 2.3. `npm ls react-chaos` shows what you have.
+It works with React 18 and 19, and comes as ESM and CommonJS with TypeScript types. The answers to the five questions need version 2.1 or later, the one about bad responses needs 2.3, and the one about deploys needs 2.6. `npm ls react-chaos` shows what you have.
 
 If your app itself imports `<Chaos>` or `<SteadyState>`, and the place that builds or runs it leaves out dev dependencies, install react-chaos as a normal dependency: `npm install --save-prod react-chaos`.
 
@@ -172,13 +173,29 @@ Guide: [Disaster Gallery](https://reactchaos.dev/docs/disaster-gallery).
 
 Guide: [Form fuzz](https://reactchaos.dev/docs/form-fuzz).
 
+## Deploying under an open tab
+
+Somebody is filling in your form while you deploy. The files their tab has not loaded yet are gone. Then they click something that loads on demand. `runOldTab` plays that in a Playwright test, with one ordinary build, and says whether they can go on and still have what they typed. Here the click takes the page with it:
+
+```text
+Old tab: 0 of 2 held, 2 broken, 0 unreached. NOT OK
+Gone after the deploy: /assets/Rules-BFtURGdX.js
+
+✗ the missing files answer 404
+    stuck: the page did not load again, and `ready` never came
+    lost: getByLabel('Your name') is not on the page any more
+    blank: there is nothing on the screen
+```
+
+Guide: [Old tabs](https://reactchaos.dev/docs/old-tab).
+
 ## Examples
 
 Three small apps with bugs planted in them, live and with their source:
 
 - A shop with two boundaries in the wrong place: [live](https://reactchaos.dev/examples/storefront), [source](https://github.com/jchiatt/react-chaos/tree/master/examples/storefront)
 - A design system with one bug in each of seven components: [live](https://reactchaos.dev/examples/design-system), [source](https://github.com/jchiatt/react-chaos/tree/master/examples/design-system)
-- A signup form with four bugs: [live](https://reactchaos.dev/examples/signup), [source](https://github.com/jchiatt/react-chaos/tree/master/examples/signup)
+- A signup form with four bugs, and a button that a deploy breaks: [live](https://reactchaos.dev/examples/signup), [source](https://github.com/jchiatt/react-chaos/tree/master/examples/signup)
 
 ## Migrating from 0.1 or 1.0
 
@@ -193,7 +210,7 @@ Three small apps with bugs planted in them, live and with their source:
 
 ## Roadmap
 
-Network, language and time chaos, experiments for Playwright, and other ideas are tracked in [#67](https://github.com/jchiatt/react-chaos/issues/67).
+Network, language and time chaos, and other ideas are tracked in [#67](https://github.com/jchiatt/react-chaos/issues/67).
 
 ## Contributing
 

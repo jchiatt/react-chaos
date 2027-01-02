@@ -1,5 +1,9 @@
 const files = import.meta.glob<string>(
-  ['../../samples/**/*.{ts,tsx}', '../output/**/*.txt'],
+  [
+    '../../samples/**/*.{ts,tsx}',
+    '../../../examples/signup/src/afterDeploy.ts',
+    '../output/**/*.txt',
+  ],
   { query: '?raw', import: 'default', eager: true },
 );
 
@@ -9,9 +13,11 @@ const read = (path: string) => {
   return text.trimEnd();
 };
 
-/** A file of samples/, or one `#region` of it, without its region marks. */
+/** A file of samples/ or examples/, or one `#region` of it, without its region marks. */
 export function sample(file: string, region?: string): string {
-  const lines = read(`../../samples/${file}`).split('\n');
+  const lines = read(
+    file.startsWith('examples/') ? `../../../${file}` : `../../samples/${file}`,
+  ).split('\n');
   const mark = (kind: string) => {
     const at = lines.findIndex((line) => line.includes(`#${kind} ${region}`));
     if (at < 0) throw new Error(`No region "${region}" in ${file}`);

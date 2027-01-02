@@ -31,6 +31,7 @@ export default defineConfig({
     ],
   },
   test: {
+    include: ['src/**/*.test.tsx'], // e2e/ is Playwright's
     testTimeout: 180_000,
     // Real browsers, driven by Playwright: jsdom would describe a browser nobody uses.
     browser: {

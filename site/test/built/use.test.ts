@@ -245,6 +245,22 @@ describe('the examples', () => {
   });
 });
 
+test('the page of 2.6 leads to a deploy that a visitor can try, on a phone too', async () => {
+  const { page, wrong, close } = await open('/releases/2.6', {
+    viewport: { width: 390, height: 800 },
+  });
+  await page.getByRole('link', { name: 'The mended form' }).click();
+  await page.getByLabel('Your name').fill('Ann Lee');
+  await page.getByRole('button', { name: 'Deploy a new version' }).click();
+  await page.getByRole('button', { name: 'Read the club rules' }).click();
+  await page.getByText('The page has loaded again by itself.').waitFor();
+  expect(await page.getByLabel('Your name').inputValue()).toBe('Ann Lee');
+  await page.getByRole('button', { name: 'Read the club rules' }).click();
+  await page.getByRole('dialog', { name: 'Club rules' }).waitFor();
+  expect(wrong.filter((said) => !said.includes('unsafe-eval'))).toEqual([]);
+  await close();
+});
+
 test('the signup example keeps what a visitor typed', async () => {
   const { page, close } = await open('/examples/signup');
   const field = (label: string) => page.getByLabel(label);

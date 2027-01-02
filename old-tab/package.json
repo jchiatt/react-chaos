@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "main": "../dist/old-tab.cjs",
+  "types": "../dist/old-tab.d.cts"
+}

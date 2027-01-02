@@ -11,3 +11,7 @@ site/dist
 site/.astro
 .vercel
 site/public/video/*.mp4
+test-old-tab/next/.next
+test-old-tab/next/dist-*
+test-results
+playwright-report

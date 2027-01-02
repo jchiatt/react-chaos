@@ -16,9 +16,8 @@ const shareContext: Plugin = {
 };
 
 // One implementation, in CommonJS. The ESM entries (dist/index.js,
-// dist/experiment.js, dist/gallery.js and dist/forms.js) are thin re-exports
-// of it, written by
-// scripts/esm-entry.mjs, so an app that imports react-chaos and a library that
+// dist/experiment.js, dist/gallery.js, dist/forms.js and dist/old-tab.js) are
+// thin re-exports of it, written by scripts/esm-entry.mjs, so an app that imports react-chaos and a library that
 // requires it share one ChaosContext and one ChaosError class.
 export default defineConfig({
   entry: {
@@ -26,6 +25,7 @@ export default defineConfig({
     experiment: 'src/experiment.ts',
     gallery: 'src/gallery/index.ts',
     forms: 'src/forms.ts',
+    'old-tab': 'src/old-tab.ts',
     context: 'src/context.ts',
   },
   format: ['cjs'],
@@ -35,6 +35,7 @@ export default defineConfig({
       experiment: 'src/experiment.ts',
       gallery: 'src/gallery/index.ts',
       forms: 'src/forms.ts',
+      'old-tab': 'src/old-tab.ts',
     },
   },
   clean: true,

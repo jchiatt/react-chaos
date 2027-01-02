@@ -122,6 +122,29 @@ jobs:
       - name: react-chaos/forms in real browsers (Vitest Browser Mode)
         run: npm run test:browser -- --project forms
 
+  old-tab:
+    name: Old tab (Chromium, Firefox, WebKit, Next.js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium, Firefox and WebKit
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: react-chaos/old-tab on real pages
+        run: npm run test:browser -- --project old-tab
+      - name: The same against two real builds of Next.js
+        run: npm run test:next
+
   example-signup:
     name: Example (signup)
     runs-on: ubuntu-latest
@@ -141,10 +164,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Install Chromium and Firefox
-        run: npx playwright install --with-deps chromium firefox
-      - name: Form fuzz, fixed and planted (Vitest Browser Mode)
+          key: playwright-webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium, Firefox and WebKit
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Form fuzz, and an old tab after a deploy, fixed and planted
         run: npm test
       - run: npm run build
 

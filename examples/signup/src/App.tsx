@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { ClubRules, tryDeploy } from './ClubRules';
 import { FuzzLab } from './FuzzLab';
 import { fixedQuery, readFixed, type Bug } from './bugs';
 import type { Signup } from './schema';
@@ -99,17 +100,20 @@ export function App() {
             Membership is free. The tip keeps student kiln time free too.
           </p>
           <SignupForm key={formKey} fixed={fixed} onSubmit={onSubmit} />
+          <ClubRules />
         </section>
       </main>
 
-      <FuzzLab
-        fixed={fixed}
-        onToggle={toggle}
-        form={signupForm}
-        keep={keep}
-        reset={() => flushSync(() => setFormKey((key) => key + 1))}
-        sent={() => lastSent.current}
-      />
+      {!tryDeploy && (
+        <FuzzLab
+          fixed={fixed}
+          onToggle={toggle}
+          form={signupForm}
+          keep={keep}
+          reset={() => flushSync(() => setFormKey((key) => key + 1))}
+          sent={() => lastSent.current}
+        />
+      )}
     </div>
   );
 }

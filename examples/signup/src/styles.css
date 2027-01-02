@@ -697,3 +697,59 @@ code {
   color: #8f857a;
   font-size: 0.8rem;
 }
+
+/* The club rules */
+
+.club-rules {
+  margin-top: 14px;
+}
+
+.club-rules > .button {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.rules {
+  max-width: 30rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 26px 30px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.rules::backdrop {
+  background: #2a242066;
+}
+
+.rules li {
+  margin-bottom: 8px;
+}
+
+.try-deploy {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px dashed var(--clay);
+  border-radius: 12px;
+}
+
+.try-deploy p {
+  margin: 0;
+}
+
+.try-deploy p:empty {
+  display: none;
+}
+
+.try-deploy .button {
+  border-color: transparent;
+  background: var(--clay);
+  color: #fff;
+}
+
+.try-deploy a {
+  color: var(--clay-dark);
+}

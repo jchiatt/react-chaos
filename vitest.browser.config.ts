@@ -54,8 +54,8 @@ const interceptCommands: Record<string, BrowserCommand<[]>> = {
   },
 };
 
-// Tests that need a real browser: `npm run test:browser` runs both
-// projects, `-- --project gallery` or `-- --project forms` one of them.
+// Tests that need a real browser: `npm run test:browser` runs every project,
+// `-- --project gallery`, `-- --project forms` or `-- --project old-tab` one.
 export default defineConfig({
   optimizeDeps: {
     include: [
@@ -101,6 +101,19 @@ export default defineConfig({
             instances: [{ browser: 'chromium' }, { browser: 'firefox' }],
             commands: { ...formFuzzCommands, ...interceptCommands },
           },
+        },
+      },
+      {
+        // react-chaos/old-tab drives Playwright from Node, in all three browsers.
+        test: {
+          name: 'old-tab',
+          environment: 'node',
+          // More than any run may take, so that a slow one still gives its report.
+          testTimeout: 90_000,
+          hookTimeout: 60_000,
+          // They mostly wait.
+          maxConcurrency: 6,
+          include: ['test-old-tab/*.test.ts'],
         },
       },
     ],
