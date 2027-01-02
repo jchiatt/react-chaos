@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.8.0
+
+Form fuzz now works on a form with a dropdown, a checkbox or radio buttons, which is most of them. ([#116](https://github.com/jchiatt/react-chaos/issues/116))
+
+### Dropdowns, checkboxes and radio buttons are set from `valid`
+
+If a form requires one of them, `fuzzForm` used to run no case at all. It typed into the text fields and left the others empty, so the form refused to send, and no message said what to do about it. Now it sets them from `valid` before each case:
+
+```ts
+valid: { name: 'Ann Lee', plan: 'team', days: ['mon', 'wed'], terms: true },
+```
+
+It finds them by their `name`. A list is for a multiple select, or for several checkboxes under one name.
+
+It does not test their values, and the report says so. It does test one thing of them, the form with nothing chosen there. This is a consent box that the schema requires and the form does not:
+
+```text
+✗ terms: the form submits values the schema refuses (ui-accepts-invalid, 1 case)
+    terms/empty  left unticked  schema ✗  form sent undefined
+```
+
+This works with the browser's own controls, and with what many libraries keep behind the ones they draw. It was tried with Radix, React Aria, MUI and Base UI. The dropdowns of the last two need one line more, and so does a control without a `name`: see below. In Headless UI, Mantine and Ant Design it works for checkboxes, but not for their dropdowns, nor for the radio buttons of Headless UI.
+
+### The report says how to get past a field it cannot set
+
+If the form does not send `valid`, and nothing set one of its fields, the report has a line to copy: `fields: { plan: 'select' }` for a control without a name, or what to do in `reset` for one that cannot be set. The guide has a part on [a form in a page](https://reactchaos.dev/docs/form-fuzz#a-form-in-a-page), with a dropdown from a library, a mocked API and other names in it than in the schema. It also says how long a run takes, and what an app on Vite 5 has to install.
+
+### The report names an input that nobody can type into
+
+MUI and Base UI keep the value of a dropdown in a text input that nobody can see or reach. `fuzzForm` types into it, and reports faults that no person can meet. It still does, so that no case you have goes away. But now a note right by those findings says so, with the line that sets the dropdown instead: `fields: { plan: '[role="combobox"]' }`. For a trap for robots, an unseen input that has to stay empty, it says to put it in `ignore`.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change. The report of a form with only text, number and date fields is the same. So is that of a field in `ignore`. Others can change:
+
+- **A dropdown, checkbox or radio button with a `name`** was `unreached`, and the report not OK. Now it is set, and the report can be OK. If you chose it in `reset` and put it in `ignore`, that still works. Without both, the run is faster.
+- **A text input out of sight**, as MUI and Base UI have for a dropdown, gets a note in the report. Its cases and findings are the same.
+- **A page that saves a choice the moment it is made** does so during a test, as it did for typed text. Mock what saves, or put the field in `ignore`. `pageDriver()`, which runs in your own app, makes no choice at all, as before. If `reset` chooses what `valid` has, such a field is no longer `unreached`.
+- **In the report**, such fields have `choice` in place of `type`, and `reached` is `false`, though they are not in `unreached`. A case with nothing chosen has `unset`.
+
 ## 2.7.0
 
 A test of bad responses can now show you what people read when a request fails. ([#112](https://github.com/jchiatt/react-chaos/issues/112)) The printed reports of a blast radius and of bad responses say each cause once, with everything that it covers and what to do about it. ([#111](https://github.com/jchiatt/react-chaos/issues/111)) And a test that holds the date still no longer hangs.

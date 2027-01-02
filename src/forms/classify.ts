@@ -31,6 +31,10 @@ export interface Observation {
   mismatches: PayloadMismatch[];
   /** A thrown error or an unmount, if the form crashed. */
   crash?: string;
+  /** For a dropdown, checkbox or radio buttons left unset: what that looks like, such as `left unticked`. */
+  unset?: string;
+  /** Nothing of the field can carry `aria-invalid`, so its linked message has to do. */
+  unmarkable?: boolean;
 }
 
 /**
@@ -329,25 +333,29 @@ export function classify(o: Observation): Judgement {
   }
 
   // 2. The form against the schema.
+  const marked = ui.ariaInvalid || o.unmarkable;
+  const held = o.unset ? `"${o.field}" ${o.unset}` : show(o.dom);
   if (!domVerdict.ok) {
     const why = domVerdict.issues[0] ?? 'invalid';
     if (ui.submitted) {
       add(
         'ui-accepts-invalid',
         'the form submits values the schema refuses',
-        `the schema refuses ${show(o.dom)} ("${why}"), but the form submitted it`,
+        `the schema refuses ${held} ("${why}"), but the form submitted it`,
       );
+    } else if (o.unset && ui.disabled) {
+      // A button that waits for a choice nobody has made is no error yet.
     } else if (!ui.ariaInvalid && !ui.nativeInvalid && !ui.message) {
       add(
         'unannounced-error',
         'the form refuses without saying why',
         ui.disabled
-          ? `the form disabled its submit button for ${show(o.dom)} without any message or aria-invalid`
-          : `the form blocked ${show(o.dom)} without any message or aria-invalid`,
+          ? `the form disabled its submit button for ${held} without any message or aria-invalid`
+          : `the form blocked ${held} without any message or aria-invalid`,
       );
-    } else if (!ui.nativeInvalid && !(ui.ariaInvalid && ui.announced)) {
+    } else if (!ui.nativeInvalid && !(marked && ui.announced)) {
       const missing = [
-        !ui.ariaInvalid && 'aria-invalid="true" on the field',
+        !marked && 'aria-invalid="true" on the field',
         !ui.announced &&
           (ui.message
             ? `a link from the field to "${ui.message}" (aria-describedby or aria-errormessage)`
@@ -356,7 +364,7 @@ export function classify(o: Observation): Judgement {
       add(
         'unannounced-error',
         'its error is not announced',
-        `the form refused ${show(o.dom)}, but a screen reader would not hear why: missing ${missing.join(' and ')}`,
+        `the form refused ${held}, but a screen reader would not hear why: missing ${missing.join(' and ')}`,
       );
     }
   } else {
@@ -377,7 +385,7 @@ export function classify(o: Observation): Judgement {
       add(
         'ui-rejects-valid',
         'the form refuses values the schema accepts',
-        `the schema accepts ${show(o.dom)} as ${show(domVerdict.output)}, but the form ${how}`,
+        `the schema accepts ${held} as ${show(domVerdict.output)}, but the form ${how}`,
       );
     }
     if (ui.submitted && o.mismatches.length) {

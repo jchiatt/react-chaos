@@ -80,8 +80,12 @@ export interface FormFuzzOptions {
   /**
    * A valid value for every field: the baseline each case changes one field
    * of. It must pass the schema and the form, or the run reports a problem
-   * and no cases. Fields form fuzz does not drive (checkboxes, selects) take
-   * their value from here as is.
+   * and no cases.
+   *
+   * A `<select>`, a checkbox and radio buttons are set from here before each
+   * case: the value of the option, `true` or `false` for a checkbox (or the
+   * value it sends, `'on'` by default), a list for several. The schema gets
+   * what is written here, as is.
    */
   valid: Record<string, unknown>;
   /**
@@ -192,6 +196,8 @@ export interface FormFuzzCase {
   input: string;
   /** The field's value after entry. */
   dom: string;
+  /** In a case that leaves a dropdown, checkbox or radio buttons unset: how, such as `left unticked`. */
+  unset?: string;
   /**
    * What the browser did to the input: `none`; `benign` (line breaks or
    * spaces removed, a Unicode domain written as punycode); `truncated` by
@@ -213,12 +219,21 @@ export interface FormFuzzCase {
 
 export interface FormFuzzField {
   name: string;
-  /** The input type, or `undefined` when the field has no input form fuzz can drive. */
+  /** The input type, or `undefined` when the field has no input form fuzz can type into. */
   type?: FormFuzzInputType;
+  /**
+   * Set when the field is a `<select>`, a checkbox or radio buttons, which
+   * form fuzz chooses from `valid` before each case. It types nothing into
+   * it, so `reached` is `false`, but it is not in `unreached` either. The one
+   * thing tested of it is `name/empty`, where the form allows that.
+   */
+  choice?: 'select' | 'checkbox' | 'radio';
   group?: FormFuzzGroup;
   reached: boolean;
   /** Why the field was not reached. */
   reason?: string;
+  /** Set when nobody can type into the input, though form fuzz does: what to add instead. Its findings may be faults no person can meet. */
+  unseen?: string;
   /** Limits read from the schema and the input. */
   limits: {
     required: boolean;
@@ -260,7 +275,7 @@ export interface FormFuzzReport {
   problems: string[];
   /** Things worth knowing that are not failures, such as a schema with no JSON Schema. */
   notes: string[];
-  /** Schema fields with no input form fuzz could drive. */
+  /** Schema fields with no control form fuzz could type into or choose from. */
   unreached: string[];
   summary: {
     cases: number;
