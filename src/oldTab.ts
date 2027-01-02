@@ -73,7 +73,10 @@ export interface OldTabOptions<Page extends OldTabPage = OldTabPage> {
    * Reports end up in logs, and the text can be private. Default false.
    */
   screen?: boolean | undefined;
-  /** How long to wait for `ready`, in ms. Default 5000. The whole run stops after five times this. */
+  /**
+   * How long to wait for `ready`, in ms. Default 5000. The whole run stops waiting
+   * after five times this. Give the test at least 5 seconds more, for the report.
+   */
   timeout?: number | undefined;
 }
 
@@ -132,6 +135,9 @@ const CALM = 400;
 /** So many loads after one action of the person are a loop. */
 const LOOP = 4;
 
+/** What a page has to have before its `load` event, by Playwright's names. */
+const PARTS = ['document', 'stylesheet', 'script', 'image', 'font', 'media'];
+
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const firstLine = (error: unknown) =>
   String((error as Error)?.message ?? error)
@@ -163,10 +169,10 @@ function within<T, O>(ms: number, what: Promise<T>, other: O) {
   return Promise.race([what, late]).finally(() => clearTimeout(timer));
 }
 
-/** What is in a field. `undefined`: it is not on the page. */
-const read = (field: OldTabLocator): Promise<string | undefined> =>
+/** What is in a field. `undefined`: it did not come, or not say, within `ms`. */
+const read = (field: OldTabLocator, ms: number): Promise<string | undefined> =>
   within(
-    1000,
+    ms + 500,
     field.evaluate(
       (element) =>
         /^(checkbox|radio)$/.test(element.type)
@@ -177,7 +183,7 @@ const read = (field: OldTabLocator): Promise<string | undefined> =>
               ? element.value
               : element.textContent,
       undefined,
-      { timeout: 500 },
+      { timeout: ms },
     ),
     undefined,
   ).catch(() => undefined);
@@ -260,6 +266,8 @@ interface Played {
   reloads: number;
   recovered: boolean;
   again: boolean;
+  /** What the old page still waited for when the time was up, by kind. */
+  waited: string[];
   /** Why `open` failed, after it had worked before. */
   unopened: string | undefined;
   /** Why an action did not finish. */
@@ -324,6 +332,8 @@ async function play<Page extends OldTabPage>(
             request.frame() === page.mainFrame()),
       );
 
+    const arriving = async () => coming() || (await loading(page));
+
     let unopened: string | undefined;
     const opening = (async () => open(page))().catch((error) => {
       // It worked the first time, so this is no fault of the test to throw.
@@ -340,7 +350,11 @@ async function play<Page extends OldTabPage>(
     const { origin } = new URL(page.url());
     const ready = options.ready(page);
     const keep = [options.keep(page)].flat() as OldTabLocator[];
-    const before = opened ? await Promise.all(keep.map(read)) : [];
+    // `open` has filled them, so only a slow machine makes this take long.
+    const patient = () => Math.max(1000, Math.min(timeout, end - Date.now()));
+    const before = opened
+      ? await Promise.all(keep.map((field) => read(field, patient())))
+      : [];
     const played: Played = {
       files: [],
       elsewhere: [],
@@ -353,6 +367,7 @@ async function play<Page extends OldTabPage>(
       reloads: 0,
       recovered: false,
       again: false,
+      waited: [],
       unopened,
       failed: undefined,
       lost: [],
@@ -485,8 +500,9 @@ async function play<Page extends OldTabPage>(
       const rest = now - Math.max(started, loadedAt);
       const calm = rest >= CALM && (!busy.size || rest >= timeout / 2);
       // The old page has stopped once nothing of it was on its way for a whole
-      // `timeout`: on a slow server a loop has long pauses.
-      if (coming()) moved = now;
+      // `timeout`: on a slow server a loop has long pauses. Until its `load`
+      // event a page is on its way too, as some apps start only then.
+      if (deploy?.old && (await arriving())) moved = now;
       const moving =
         deploy?.old && now - Math.max(started, loadedAt, moved) < timeout;
       if (reloads - from >= LOOP) played.end = 'loop';
@@ -518,6 +534,10 @@ async function play<Page extends OldTabPage>(
     // `ready` can come from the reload itself, before the second try is done.
     if (played.end === 'ready' && !turn.done) played.again = false;
     played.recovered = !!rescue?.done;
+    if (deploy?.old && played.end === 'late' && (await arriving()))
+      played.waited = [
+        ...new Set([...busy].map((r) => r.resourceType())),
+      ].filter((type) => PARTS.includes(type));
     if (!turn.done) played.failed = turn.failed;
     played.reloads = reloads;
     played.missing = [...missing];
@@ -528,10 +548,21 @@ async function play<Page extends OldTabPage>(
 
     // A draft may be put back a moment after the page.
     const patience = Math.min(end, Date.now() + (deploy?.old ? 0 : 1000));
-    let after = await Promise.all(keep.map(read));
+    const readAll = () =>
+      Promise.all(
+        keep.map(async (field) => {
+          const value = await read(field, 1000);
+          // On a slow machine it can be there and not have answered yet.
+          return value === undefined &&
+            (await within(2000, field.isVisible(), false).catch(() => false))
+            ? read(field, patient())
+            : value;
+        }),
+      );
+    let after = await readAll();
     while (after.some((v, i) => v !== before[i]) && Date.now() < patience) {
       await sleep(50);
-      after = await Promise.all(keep.map(read));
+      after = await readAll();
     }
     played.lost = before.flatMap((was, i) =>
       after[i] === was
@@ -605,6 +636,14 @@ async function look(page: OldTabPage) {
   return nothing;
 }
 
+/** Whether the page is not all there yet, or cannot say. */
+const loading = (page: OldTabPage): Promise<boolean> =>
+  within(
+    1000,
+    page.evaluate(() => document.readyState !== 'complete'),
+    true,
+  ).catch(() => true);
+
 const worker = (page: OldTabPage): Promise<boolean> =>
   within(
     1000,
@@ -629,8 +668,13 @@ function judge(
   let why: string | undefined;
   if (played.unopened !== undefined)
     why = `\`open\` worked before, and failed this time: ${played.unopened}`;
+  else if (played.problems.length)
+    why = `this visit did not begin as the first one did. ${played.problems[0]}`;
   else if (end === 'late')
-    why = 'there was no time left. Give `timeout` and the test more';
+    // Only the kind: the address of a page or a picture can be private.
+    why = played.waited.length
+      ? `there was no time left, and the page was still loading, so it may load again. It waited for: ${played.waited.join(', ')}. Give \`timeout\` and the test more, or answer that request in the test if it never ends`
+      : 'there was no time left. Give `timeout` and the test more';
   else if (!played.met && !missing.some((file) => needed.has(file)))
     why = missing.length
       ? `the old tab asked for ${missing.join(', ')}, but for none of the files the action loads`

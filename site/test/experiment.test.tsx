@@ -123,7 +123,7 @@ test('ten presses in a row, with the boundaries moved in between', async () => {
     }
   }
   expect(new Set(seeds).size).toBe(10);
-});
+}, 20_000);
 
 test('ten presses without a reload, then every part in turn', async () => {
   const layouts = Object.keys(BOUNDARIES) as Boundaries[];

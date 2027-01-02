@@ -59,6 +59,12 @@ beforeAll(async () => {
       const get = () => import('/late.js').then(show, () => location.reload());
       if (location.hash) get();
     </script>`,
+    // An app that starts once all of the page is there, its picture too.
+    '/picture': `<button onclick="location.hash = 'here'; get()">Go</button><img src="/picture.svg"><script>
+      const show = () => document.body.append(Object.assign(document.createElement('h1'), { textContent: 'Here' }));
+      const get = () => import('/late.js').then(show, () => location.reload());
+      if (location.hash) addEventListener('load', get);
+    </script>`,
     '/slow': button("import('/late.js')"),
     '/private': `<p>Balance: 1234</p><label>Mail <input></label><p id="said"></p><button onclick="import('/late.js').catch(() => {}); said.textContent = 'Sent to ' + document.querySelector('input').value">Go</button>`,
     // As Astro's <ClientRouter> does: the next page is fetched, and its files loaded.
@@ -361,6 +367,37 @@ describe.each([
     expect(report.rows[1]!.why).toContain('no time left');
   });
 
+  test.for(['6 s', 'for ever'])(
+    'a page that waits %s for a picture has not stopped',
+    async (wait, { run }) => {
+      let visits = 0;
+      const { report } = await run(browser, {
+        ...go('/picture'),
+        open: async (page) => {
+          const slow = ++visits === 3;
+          let loads = 0;
+          await page.route('**/picture.svg', async (route) => {
+            if (slow && loads++)
+              await new Promise((done) => {
+                if (wait === '6 s') setTimeout(done, 6000);
+              });
+            await route.fulfill({
+              contentType: 'image/svg+xml',
+              body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+            });
+          });
+          await page.goto(`${at}/picture`);
+        },
+        missing: ['404'],
+        timeout: 4000,
+      });
+      expect(outcomes(report)).toEqual(['404 held', 'old page unreached']);
+      expect(report.rows[1]!.why).toContain(
+        'no time left, and the page was still loading, so it may load again. It waited for: image.',
+      );
+    },
+  );
+
   test('an app that stops is held on a slow server, with the default `timeout`', async ({
     run,
   }) => {
@@ -471,6 +508,47 @@ describe('in one browser', { concurrent: true }, () => {
     await expect(
       runOldTab(browser, { open: visit(''), ...invite, missing: [] }),
     ).rejects.toThrow('`missing` takes');
+  });
+
+  test('a field may take its time to answer', async ({ run }) => {
+    let asked = 0;
+    const { report } = await run(browser, {
+      ...invite,
+      open: async (page) => {
+        await visit('guard', { draft: 'yes' })(page);
+        asked = 0;
+      },
+      keep: (page) => {
+        const field = page.getByLabel('Name');
+        return {
+          isVisible: () => field.isVisible(),
+          evaluate: async (read) => {
+            // The first time before the action, and the first time after it.
+            if (++asked <= 2)
+              await new Promise((done) => setTimeout(done, 2000));
+            return field.evaluate(read);
+          },
+        };
+      },
+      missing: ['404'],
+    });
+    expect(report.problems).toEqual([]);
+    expect(outcomes(report)).toEqual(['404 held', 'old page held']);
+  });
+
+  test('a visit that begins in another way than the first says so', async ({
+    run,
+  }) => {
+    let visits = 0;
+    const { report } = await run(browser, {
+      ...invite,
+      open: (page) =>
+        visits++ ? page.goto(at) : visit('guard', { draft: 'yes' })(page),
+      missing: ['404'],
+    });
+    expect(report.rows[0]!.why).toBe(
+      'this visit did not begin as the first one did. A field in `keep` was empty or not on the page before the action, so there was nothing to lose. Fill it in `open`.',
+    );
   });
 
   test('a download leaves the tab as old as it was', async ({ run }) => {

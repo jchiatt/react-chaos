@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.6.1
+
+Two fixes for `runOldTab`. It could say `no reload loop. OK` of an app that reloads for ever, when a picture of the page was slow. And on a machine with too much to do, it could give up on a field too soon.
+
+### A page that is still loading has not stopped
+
+Some apps start only once everything on the page is there, at the `load` event of the window. If a picture took longer than `timeout`, 5 seconds unless you change it, the app had not started by then, and nothing had loaded again. The last row of the report took that for a page that had stopped.
+
+Now a page has only stopped after its `load` event and a whole `timeout` in which nothing more was loaded. If a picture never comes, the row is `unreached`, and it says what the page still waited for, such as `image`.
+
+A loop can still hide behind other pauses that are longer than `timeout`, such as slow data. The guide says so now, under [When it can say OK and be wrong](https://reactchaos.dev/docs/old-tab#when-it-can-say-ok-and-be-wrong).
+
+### A field has time to answer on a slow machine
+
+Before the action, every field in `keep` had half a second to say what is in it. On a slow machine, such as a busy CI server, that was sometimes too short. Then the row was `unreached` with "there was no time left", although there was. Or the report said that the field was empty or not on the page, and no deploy was tried. After the action, a field that was there and did not answer in time could be reported as `lost`. Now a field has as long as `timeout` for its answer, and only one that is not on the page is taken for gone.
+
+If a later visit really begins in another way than the first, such as with an empty field or with `ready` on the screen already, the row now says that, and not that the time was up.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change. If a page of yours never ends loading in the last row, a test that was OK can now be `unreached`. Answer the request that never ends in your test, such as with `page.route`. Such a row uses all the time of the run, which is five times `timeout`. So give a test at least 5 seconds more than that, or Playwright can end it before you see the report. With the defaults of both it fits.
+
 ## 2.6.0
 
 Somebody has your app open. You deploy, and the files of the old version are gone. Then they click something that loads on demand. A new test shows what they meet, and whether they still have what they typed.
