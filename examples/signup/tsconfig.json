@@ -1,5 +1,5 @@
 {
-  "include": ["src", "vite.config.ts"],
+  "include": ["src", "e2e", "vite.config.ts", "playwright.config.ts"],
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
@@ -16,6 +16,7 @@
     "types": ["node", "vite/client", "@vitest/browser-playwright"],
     "paths": {
       "react-chaos/forms": ["../../src/forms.ts"],
+      "react-chaos/old-tab": ["../../src/old-tab.ts"],
       "react": ["./node_modules/@types/react"],
       "react/*": ["./node_modules/@types/react/*"]
     }

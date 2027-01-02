@@ -1,5 +1,13 @@
 {
-  "include": ["src", "test", "test-browser", "*.config.ts"],
+  "include": [
+    "src",
+    "test",
+    "test-browser",
+    "test-old-tab/*.ts",
+    "test-old-tab/next/*.ts",
+    "test-old-tab/app",
+    "*.config.ts"
+  ],
   "compilerOptions": {
     "target": "ES2020",
     "lib": ["ES2020", "DOM", "DOM.Iterable"],

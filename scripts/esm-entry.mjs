@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-for (const entry of ['index', 'experiment', 'gallery', 'forms']) {
+for (const entry of ['index', 'experiment', 'gallery', 'forms', 'old-tab']) {
   const names = Object.keys(require(`../dist/${entry}.cjs`)).sort();
   if (names.length === 0) throw new Error(`dist/${entry}.cjs has no exports`);
   writeFileSync(

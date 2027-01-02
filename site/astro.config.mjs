@@ -20,7 +20,7 @@ export default defineConfig({
     starlight({
       title: 'React Chaos',
       description:
-        'Guides for React Chaos: find out what one crash takes down, what a bad response leaves blank, which layouts break on real content, and where a form disagrees with its schema.',
+        'Guides for React Chaos: find out what one crash takes down, what a bad response leaves blank, which layouts break on real content, where a form disagrees with its schema, and what a deploy does to a tab that is open.',
       disable404Route: true,
       credits: false,
       customCss: ['./src/styles/tokens.css', './src/styles/docs.css'],
@@ -71,6 +71,7 @@ export default defineConfig({
             'docs/bad-responses',
             'docs/disaster-gallery',
             'docs/form-fuzz',
+            'docs/old-tab',
           ],
         },
         {

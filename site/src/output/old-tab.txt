@@ -1,0 +1,16 @@
+Old tab: 0 of 2 held, 2 broken, 0 unreached. NOT OK
+Gone after the deploy: /examples/signup/assets/Rules-agfCbJ22.js
+
+✗ the missing files answer 404
+    stuck: the page did not load again, and `ready` never came
+    lost: getByLabel('Your name') is not on the page any more
+    nothing new on the screen
+
+✗ the missing files answer 200 with the app's page
+    stuck: the page did not load again, and `ready` never came
+    lost: getByLabel('Your name') is not on the page any more
+    nothing new on the screen
+
+? no reload loop, when a reload still gets the old page
+    unreached, proves nothing: the page never loaded again, so there was no loop to look for
+    nothing new on the screen

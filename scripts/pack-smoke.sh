@@ -205,9 +205,26 @@ await fuzzForm({}).then(
 );
 JS
 
+# react-chaos/old-tab runs in Node, in a Playwright test, and needs neither
+# React nor a copy of Playwright of its own.
+cat > old-tab.mjs <<'JS'
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { formatOldTab, runOldTab } = await import('react-chaos/old-tab');
+const cjs = require('react-chaos/old-tab');
+if (cjs.runOldTab !== runOldTab) throw new Error('ESM and CJS old-tab differ');
+const foreign = Object.keys(require.cache).filter((file) => !file.includes('react-chaos'));
+if (foreign.length) throw new Error(`old-tab loads ${foreign}`);
+await runOldTab({}, { missing: [] }).then(
+  () => { throw new Error('runOldTab took no answers at all'); },
+  (error) => console.log('old-tab in Node:', error.message, typeof formatOldTab),
+);
+JS
+
 node check.cjs
 node check.mjs
 node forms.mjs
+node old-tab.mjs
 node mixed.mjs node
 node cost.cjs
 ROOT_JSDOM="$ROOT/node_modules/jsdom" node experiment.mjs
@@ -276,9 +293,24 @@ export const fuzzed: Promise<FormFuzzReport> = fuzzForm({
 });
 export const printed: Promise<string> = fuzzed.then(formatFormFuzz);
 TS
+cat > old-tab.mts <<'TS'
+import { formatOldTab, runOldTab, type OldTabPage, type OldTabReport } from 'react-chaos/old-tab';
+interface Page extends OldTabPage { goto(url: string): Promise<null>; }
+declare const browser: { newPage(): Promise<Page> };
+declare const field: import('react-chaos/old-tab').OldTabLocator;
+export const report: Promise<OldTabReport> = runOldTab(browser, {
+  open: (page) => page.goto('/'),
+  action: async () => {},
+  ready: () => field,
+  keep: () => [field],
+  recover: undefined,
+  missing: ['404'],
+});
+export const printed: Promise<string> = report.then(formatOldTab);
+TS
 cat > tsconfig.json <<'JSON'
 {
-  "files": ["types.tsx", "types.mts", "gallery.mts", "forms.mts"],
+  "files": ["types.tsx", "types.mts", "gallery.mts", "forms.mts", "old-tab.mts"],
   "compilerOptions": {
     "module": "nodenext",
     "jsx": "react-jsx",

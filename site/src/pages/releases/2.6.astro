@@ -1,0 +1,123 @@
+---
+import Install from '../../components/Install.astro';
+import Output from '../../components/Output.astro';
+import PageCode from '../../components/PageCode.astro';
+import Release from '../../layouts/Release.astro';
+---
+
+<Release
+  release="2.6.0"
+  title="React Chaos 2.6 deploys while somebody has your app open"
+  description="You deploy while somebody is filling in your form. Their next click can empty the page. 2.6 plays that in a Playwright test, and says what they lose."
+  heading="2.6 deploys while somebody has your app open"
+>
+  <Fragment slot="lead">
+    Somebody is filling in your form. You deploy, and the files of the old version are gone from your
+    server. Then they press a button whose code is loaded on demand. Its file is not there any more.
+    The page goes empty, and what they typed is gone.
+  </Fragment>
+
+  <h2>Try it</h2>
+  <div class="prose">
+    <p>
+      This signup form has a button for the club rules, which the page loads only when somebody asks.
+      Type your name, press “Deploy a new version”, and read the rules. The deploy is only pretended:
+      it makes the file go missing in your tab.
+    </p>
+    <ul>
+      <li>
+        <a href="/examples/signup?rules=planted&deploy=try">The form with the bug</a>. The form disappears. Load
+        the page again, and your name is gone.
+      </li>
+      <li>
+        <a href="/examples/signup?rules=mended&deploy=try">The mended form</a>. The page loads again by itself,
+        once, and your name is still there.
+      </li>
+    </ul>
+  </div>
+
+  <h2>Does your app need this?</h2>
+  <div class="prose">
+    <p><strong>Yes, if all three are true:</strong></p>
+    <ul>
+      <li>
+        Some of its code is loaded later: with <code>React.lazy</code>, <code>next/dynamic</code>, a
+        plain <code>import()</code>, or by a router that loads each page when it is opened.
+      </li>
+      <li>People have it open for a while, and you deploy in that time.</li>
+      <li>Your host deletes the files of the old version, or you do not know whether it does.</li>
+    </ul>
+    <p>
+      <strong>No, if your app is one script</strong> that is loaded at the start. An old tab then has
+      all it needs.
+    </p>
+  </div>
+
+  <h2>A test that finds it</h2>
+  <div class="prose">
+    <p>
+      A test on a fresh page has the new files, so it does not find this. <code>runOldTab</code> runs
+      in Playwright, with one ordinary build of your app. You say what the person typed, what they do
+      next, and what has to survive:
+    </p>
+  </div>
+  <PageCode file="old-tab/signup.spec.ts" />
+  <div class="prose">
+    <p>For the form with the bug it prints:</p>
+  </div>
+  <Output file="old-tab.txt" label="The signup form in an old tab" wrap />
+  <div class="prose">
+    <p>
+      It tries a host that answers 404 for the missing file, and one that sends the app’s page for
+      every address it does not know. The last row looks for apps that reload for ever. This one never
+      reloads, so there was nothing to find.
+    </p>
+  </div>
+
+  <h2>What helps, and what does not</h2>
+  <div class="prose">
+    <p>
+      <strong>A “Try again” button does not help.</strong> The file does not come back. What helps is
+      to load the page again, once, and to put back what was typed:
+    </p>
+  </div>
+  <PageCode file="examples/signup/src/afterDeploy.ts" region="mend" />
+  <div class="prose">
+    <p>
+      <a href="/docs/old-tab#mend-it">The guide</a> has the other half, which puts the text back, and what
+      to do when your form keeps its values in React state. It also says what we saw React Router, TanStack
+      Router and Next.js do by themselves.
+    </p>
+  </div>
+
+  <h2>What it cannot see</h2>
+  <div class="prose">
+    <p>
+      Your new version is the same as the old one here. So a test cannot tell what happens when an API
+      gives other data after a deploy. And it takes every file for gone that the tab has not loaded,
+      also where your host keeps old files for some days.
+    </p>
+    <p>
+      If the click asked for no missing file, nothing was tested, and the report says so. It is not OK
+      then. The guide says when a report <a href="/docs/old-tab#when-it-can-say-ok-and-be-wrong"
+        >can be OK and be wrong</a
+      >, and when it <a href="/docs/old-tab#when-it-can-say-broken-and-be-wrong"
+        >can be broken and be wrong</a
+      >.
+    </p>
+  </div>
+
+  <h2>How to upgrade</h2>
+  <Install command="npm install react-chaos@latest" />
+  <div class="prose">
+    <p>
+      Nothing in your code has to change, and what you have reports as before. The new test is an
+      import of its own, <code>react-chaos/old-tab</code>, and uses the Playwright you have. <a
+        href="/docs/old-tab">The guide</a
+      > starts with the install.
+    </p>
+    <p>
+      Found something? <a href="https://github.com/jchiatt/react-chaos/issues">Open an issue</a>.
+    </p>
+  </div>
+</Release>

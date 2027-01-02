@@ -11,9 +11,10 @@ From a fresh clone:
 ```sh
 cd examples/signup
 npm ci
-npx playwright install chromium firefox   # once
+npx playwright install chromium firefox webkit   # once
 npm run dev          # open the printed URL
-npm test             # the fuzz test, in Chromium and Firefox, as CI runs it
+npm test             # the fuzz test, then the old tab, as CI runs them
+npm run test:old-tab # the old tab alone, in Chromium, Firefox and WebKit
 npm run fuzz:watch   # the same, in a visible browser: watch it type
 npm run build        # type-check and build
 ```
@@ -44,6 +45,15 @@ All four live in [`src/schema.ts`](./src/schema.ts) and [`src/SignupForm.tsx`](.
 **4. Email: an inline check that drifted from the schema.** The form gates on `/^\S+@\S+$/` while the server uses `z.email()`, so `ann@localhost` is sent; and the inline error is shown but not linked to the field, with no `aria-invalid`. Causes: `email: the form submits values the schema refuses` and `email: its error is not announced`. The fix gates on the same schema and links the error with `aria-describedby`.
 
 A fifth bug was in the fix, not planted: the first fixed name schema was `.trim().min(1)`, and the fuzzer showed it accepts a zero-width space, which `.trim()` leaves. The schema now insists on one visible character.
+
+## The button that a deploy breaks
+
+"Read the club rules" opens a dialog whose code is loaded on demand. Few people read the rules, so that is a good idea, until you deploy: a tab that was open before asks for a file that is gone. Nothing catches the error, so the click empties the page, and the form with it. Form fuzz does not find this. [`e2e/old-tab.spec.ts`](./e2e/old-tab.spec.ts) does, with `runOldTab` from `react-chaos/old-tab`, in Chromium, Firefox and WebKit:
+
+- **planted** must be stuck and blank, with both fields lost;
+- **mended**, at `?rules=mended`, must open the rules after one reload, with both fields as they were.
+
+The bug is in [`src/ClubRules.tsx`](./src/ClubRules.tsx). [`src/afterDeploy.ts`](./src/afterDeploy.ts) mends it: it keeps what was typed and loads the page again, once. With `&deploy=try` added (`?rules=planted&deploy=try`) there is also a box that lets you deploy under your own tab ([`src/TryDeploy.tsx`](./src/TryDeploy.tsx)). It only pretends, and the test does not use it. The guide [Old tabs](https://reactchaos.dev/docs/old-tab) has more about it.
 
 ## Form fuzz in CI
 

@@ -2,13 +2,14 @@
   "name": "react-chaos-example-signup",
   "private": true,
   "version": "0.0.0",
-  "description": "A Kiln Club signup form whose schema, UI and payload react-chaos/forms fuzzes against each other, live in the browser and in Chromium and Firefox in CI.",
+  "description": "A Kiln Club signup form whose schema, UI and payload react-chaos/forms fuzzes against each other, live in the browser and in Chromium and Firefox in CI, and a dialog that react-chaos/old-tab opens in a tab from before a deploy.",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run && playwright test",
+    "test:old-tab": "playwright test",
     "fuzz:watch": "vitest --browser.headless=false"
   },
   "dependencies": {
@@ -17,6 +18,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.19.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

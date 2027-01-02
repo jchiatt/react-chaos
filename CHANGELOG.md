@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.6.0
+
+Somebody has your app open. You deploy, and the files of the old version are gone. Then they click something that loads on demand. A new test shows what they meet, and whether they still have what they typed.
+
+### `runOldTab`, for Playwright
+
+`react-chaos/old-tab` is a new import. It needs one ordinary build of your app, and no second version or proxy. From the moment your test says, every script and stylesheet that the tab has not loaded yet is gone, until the page really loads again:
+
+```ts
+const report = await runOldTab(browser, {
+  open: async (page) => {
+    await page.goto('/signup');
+    await page.getByLabel('Your name').fill('Ann Lee');
+  },
+  action: (page) =>
+    page.getByRole('button', { name: 'Read the club rules' }).click(),
+  ready: (page) => page.getByRole('dialog', { name: 'Club rules' }),
+  keep: (page) => page.getByLabel('Your name'),
+});
+expect(report.ok, formatOldTab(report)).toBe(true);
+```
+
+The report says whether they can go on, whether what they typed is still there, and how often the page loaded again. It tries a host that answers 404 for a missing file, one that answers with the app's page, and a reload that still gets the old page, where some apps reload for ever. If the action asked for no missing file, nothing was tested, and the report is not OK. It has no text from your page unless you ask for it.
+
+It was compared with real deploys of two builds, in apps made with React Router, TanStack Router, Next.js and Astro, and built by Vite, webpack, Rspack, Parcel and esbuild. The guide [Old tabs](https://reactchaos.dev/docs/old-tab) has the test to copy, a way to mend an app, what the test cannot see, and when it can be wrong. ([#55](https://github.com/jchiatt/react-chaos/issues/55))
+
+### The signup example has a button that a deploy breaks
+
+"Read the club rules" opens a dialog that is loaded on demand. In a tab from before a deploy the click empties the page, and the form with it. With `?rules=mended` the page loads once more and the form is as it was. You can [try a deploy](https://reactchaos.dev/examples/signup?rules=planted&deploy=try) with both forms.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change, and no report prints anything else than before. The new import brings no dependency. It uses the Playwright that your tests have.
+
 ## 2.5.3
 
 One fix for the Disaster Gallery on a page, `<Gallery>`, when you pass `axe`. It took gigabytes of memory in Firefox, and it could report small links and buttons as too close together when they were not.

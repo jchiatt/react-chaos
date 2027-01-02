@@ -34,7 +34,7 @@ npm test             # the player, the site's components in the Disaster Gallery
 npm run build && npm run test:built   # every page: axe, links, 360 px, no JavaScript, what people do there
 ```
 
-The samples of the guides are type-checked and run. Most of them fail on purpose, and the guide shows what they print. When a tool prints something else on purpose, run `npm run outputs`, read the difference, and commit it. Put new code for a guide in `samples/`, not in the guide.
+The samples of the guides are type-checked and run. Most of them fail on purpose, and the guide shows what they print. When a tool prints something else on purpose, run `npm run outputs`, read the difference, and commit it. The report in the guide on old tabs comes from the built site: `npm run build && UPDATE_OUTPUTS=1 npm run test:built`. Put new code for a guide in `samples/`, not in the guide.
 
 ## The video of a release
 

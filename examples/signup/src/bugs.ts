@@ -47,8 +47,17 @@ export function readFixed(search = window.location.search): Set<Bug> {
   return new Set(ALL_BUGS.filter((bug) => listed.includes(bug)));
 }
 
+/** The address for these fixes. The club rules stay as they are, mended or not. */
 export function fixedQuery(fixed: ReadonlySet<Bug>): string {
-  if (fixed.size === ALL_BUGS.length) return '?form=fixed';
+  const rules = new URLSearchParams(window.location.search).get('rules');
+  return [bugsQuery(fixed), rules && `rules=${encodeURIComponent(rules)}`]
+    .filter(Boolean)
+    .map((part, i) => `${i ? '&' : '?'}${part}`)
+    .join('');
+}
+
+function bugsQuery(fixed: ReadonlySet<Bug>): string {
+  if (fixed.size === ALL_BUGS.length) return 'form=fixed';
   if (fixed.size === 0) return '';
-  return `?fixed=${ALL_BUGS.filter((bug) => fixed.has(bug)).join(',')}`;
+  return `fixed=${ALL_BUGS.filter((bug) => fixed.has(bug)).join(',')}`;
 }
