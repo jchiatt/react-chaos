@@ -21,6 +21,7 @@ export function releases(changelog: string): Release[] {
 
 /** Releases with a page of their own. */
 export const announced: Record<string, string> = {
+  '2.7.0': '/releases/2.7',
   '2.6.0': '/releases/2.6',
   '2.5.0': '/releases/2.5',
   '2.4.0': '/releases/2.4',

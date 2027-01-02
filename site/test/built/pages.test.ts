@@ -42,6 +42,7 @@ test('nothing is missing', () => {
     '/releases/2.4',
     '/releases/2.5',
     '/releases/2.6',
+    '/releases/2.7',
   ]);
 });
 
@@ -165,6 +166,7 @@ test('a release promises a video only if its page has one', async () => {
       all.map((a) => [a.getAttribute('href')!, a.textContent!] as const),
     );
   expect(promises.map(([path]) => path)).toEqual([
+    '/releases/2.7',
     '/releases/2.6',
     '/releases/2.5',
     '/releases/2.4',
@@ -235,6 +237,24 @@ test('only the marked lines on the page of 2.5 are new, and a phone shows all of
   await close();
 });
 
+test('a phone shows every line on the page of 2.7 to its end', async () => {
+  const { page, close } = await open('/releases/2.7');
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const boxes = await page
+      .locator('.article :is(.astro-code, .output)')
+      .evaluateAll((all) =>
+        all.map((box) => ({
+          text: box.textContent!,
+          spill: box.scrollWidth - box.clientWidth,
+        })),
+      );
+    expect(boxes.map(({ spill }) => spill)).toEqual([0, 0, 0, 0]);
+    expect(boxes[2]!.text).toContain('You have no orders yet.');
+  }
+  await close();
+});
+
 test('an address that is not here', async () => {
   const { page, status, close } = await open('/no/such/page');
   expect(status).toBe(404);
@@ -252,6 +272,7 @@ test('the feed and the map', async () => {
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.4</link>');
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.5</link>');
   expect(feed).toContain('<link>https://reactchaos.dev/releases/2.6</link>');
+  expect(feed).toContain('<link>https://reactchaos.dev/releases/2.7</link>');
   expect(feed).toContain('runRecovery');
   expect(feed).not.toMatch(/(&lt;|<)(script|link rel)/);
   const map = await (await fetch(`${site}/sitemap-0.xml`)).text();

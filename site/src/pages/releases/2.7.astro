@@ -1,0 +1,104 @@
+---
+import Install from '../../components/Install.astro';
+import Output from '../../components/Output.astro';
+import PageCode from '../../components/PageCode.astro';
+import Release from '../../layouts/Release.astro';
+---
+
+<Release
+  release="2.7.0"
+  title="React Chaos 2.7 shows you what people read when a request fails"
+  description="A request fails, and the page says “You have no orders yet”. A test that looks for blank parts passes. With 2.7, one line in it shows you what people read."
+  heading="2.7 shows you what people read when a request fails"
+>
+  <Fragment slot="lead">
+    The request for somebody’s orders fails, and your page says “You have no orders yet”. That is not
+    true, but nothing crashed and nothing is blank. So a test that looks for blank parts passes. Now one
+    line in that test shows you what people read.
+  </Fragment>
+
+  <h2>How a page comes to say that</h2>
+  <div class="prose">
+    <p>It takes one short line. Here an error from the server becomes an empty list:</p>
+  </div>
+  <PageCode file="bad-responses/words.test.tsx" region="orders" wrap />
+
+  <h2>See what yours says</h2>
+  <div class="prose">
+    <p>
+      <code>runBadResponses</code> mounts your page in an ordinary test, once for each bad response that
+      you name. If you have no such test yet, <a href="/docs/bad-responses">the guide</a> has one to
+      copy. Import <code>formatWords</code> there too, and add one line with an empty inline snapshot:
+    </p>
+  </div>
+  <PageCode file="api/words.ts" region="line" wrap />
+  <div class="prose">
+    <p>
+      Run the test once on your machine, and Vitest or Jest writes the words into your file. These are
+      from a small page with three requests:
+    </p>
+  </div>
+  <PageCode file="bad-responses/words.test.tsx" region="words" wrap />
+  <div class="prose">
+    <p>
+      The test passed with all three, and none is right. Somebody with orders reads that they have none.
+      A missing name is shown as “undefined”. And when the picks fail, they vanish and nobody is told.
+    </p>
+    <p>
+      <strong>It judges nothing: you do.</strong> No test can know which words are right. You can, once you
+      see them, and so can whoever reviews the change.
+    </p>
+    <p>
+      Mend what is wrong and run the test again. It fails, because the words have changed. Read the new
+      ones, and take them with <code>npx vitest run path/to/page.test.tsx -u</code>, or the same with Jest.
+      From then on, a message that changes by accident fails the test.
+    </p>
+    <p>
+      <code>-u</code> takes the new text of every snapshot in the files that it runs, and a path also runs
+      files that only contain it. So look at the diff before you commit.
+    </p>
+    <p>
+      <a href="/docs/bad-responses#read-what-people-read">How to read the lines</a>, and what to do with
+      a date or a clock.
+    </p>
+  </div>
+
+  <h2>Reports say each cause once</h2>
+  <div class="prose">
+    <p>
+      A page with no error boundary has one thing wrong. But for a page of five parts, the report of a <a
+        href="/docs/blast-radius">blast radius</a
+      > listed 20 violations, and none of them said what it was. Now there is one:
+    </p>
+  </div>
+  <Output
+    file="samples/first-run.txt"
+    label="One violation for a page with no error boundary"
+    from="Violations:"
+    wrap
+  />
+  <div class="prose">
+    <p>
+      The report of bad responses does the same when one failed request takes several parts away.
+    </p>
+  </div>
+
+  <h2>How to upgrade</h2>
+  <Install command="npm install react-chaos@latest" />
+  <div class="prose">
+    <p>
+      Nothing in your code has to change, and every report is <code>ok</code> or not as before.
+    </p>
+    <p>
+      <strong>If you keep a printed report in a snapshot</strong>, its list of violations or findings can
+      read differently, so that the test fails once. Read the new text, and take it in the same way.
+      The tables and the report objects are the same.
+    </p>
+    <p>
+      <a href="/releases#v2.7.0">The release notes</a> say which entries change.
+    </p>
+    <p>
+      Found something? <a href="https://github.com/jchiatt/react-chaos/issues">Open an issue</a>.
+    </p>
+  </div>
+</Release>

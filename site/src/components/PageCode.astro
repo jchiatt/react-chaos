@@ -6,13 +6,46 @@ import { sample } from './sources';
 interface Props {
   file: string;
   region?: string;
+  /** Wraps long lines where there is no room, so that a phone shows the end of them too. */
+  wrap?: boolean;
 }
-const { file, region } = Astro.props;
+const { file, region, wrap } = Astro.props;
+const code = sample(file, region);
+const indents = code.split('\n').map((line) => /^ */.exec(line)![0].length + 2);
 ---
 
 <Code
-  code={sample(file, region)}
+  code={code}
   lang="tsx"
   themes={{ light: 'github-light-default', dark: 'github-dark-default' }}
   defaultColor={false}
+  wrap={wrap}
+  transformers={wrap
+    ? [
+        {
+          line(node, line) {
+            node.properties.style = `--indent: ${indents[line - 1]}ch`;
+            // A call such as `expect(…).toBe` may go on after its dot, and not in the middle of a name.
+            node.children = node.children.flatMap((token) =>
+              token.type === 'element' &&
+              token.children[0]?.type === 'text' &&
+              token.children[0].value.endsWith(').')
+                ? [token, { type: 'element', tagName: 'wbr', properties: {}, children: [] }]
+                : token,
+            );
+          },
+        },
+      ]
+    : []}
 />
+
+<style is:global>
+  /* A line that goes on starts a little further in than the line itself. */
+  .astro-code .line[style*='--indent'] {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 100%;
+    padding-inline-start: var(--indent);
+    text-indent: calc(-1 * var(--indent));
+  }
+</style>

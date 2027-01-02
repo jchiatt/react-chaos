@@ -1,0 +1,30 @@
+React Chaos 2.7: transcript
+
+One narrator (a synthetic voice). The times are where each scene starts.
+
+0:00  The request fails, and the page says something untrue
+Ada ordered a mug and a bowl. Today the request for her orders fails, and the page tells her that she has no orders yet.
+
+0:08  Nothing crashed, nothing is blank
+Nothing crashed, and nothing is blank. The code turns the server's error into an empty list.
+
+0:15  The test passes
+React Chaos is a library that tests how a React page copes when something goes wrong. This test lets that request fail. The part with her orders still shows something, so the test passes.
+
+0:27  One more line
+This test cannot know whether the words are true. You can, once you see them. For that, version 2.7 has one more line for the test.
+
+0:37  What people read, in your test file
+Run it once on your machine, and Vitest writes into the file what people read instead of their orders: you have no orders yet. Now you see it, and so does whoever reviews the change.
+
+0:49  Mend the page, and the test fails
+So you mend the page: now it says that it could not load the orders. The test fails, because the words have changed.
+
+0:57  Take the new words with -u
+Read the new words, and take them with -u. Now the test passes. If that message changes later, the test fails again.
+
+1:06  You judge
+React Chaos does not say which message is wrong. It shows you what differs from the normal page, and you judge.
+
+1:13  Install it
+Install React Chaos from npm. The guide, with a test to copy, is at reactchaos.dev.

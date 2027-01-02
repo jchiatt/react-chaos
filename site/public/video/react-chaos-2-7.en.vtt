@@ -1,0 +1,81 @@
+WEBVTT
+
+00:00:01.000 --> 00:00:03.120
+Ada ordered a mug and a bowl.
+
+00:00:03.140 --> 00:00:06.600
+Today the request for her orders fails,
+and the page tells her that
+
+00:00:06.620 --> 00:00:08.070
+she has no orders yet.
+
+00:00:09.050 --> 00:00:11.722
+Nothing crashed, and nothing is blank.
+
+00:00:11.742 --> 00:00:14.930
+The code turns the server's error
+into an empty list.
+
+00:00:15.550 --> 00:00:21.142
+React Chaos is a library that tests how a React
+page copes when something goes wrong.
+
+00:00:21.162 --> 00:00:23.512
+This test lets that request fail.
+
+00:00:23.554 --> 00:00:26.830
+The part with her orders still shows
+something, so the test passes.
+
+00:00:28.067 --> 00:00:31.149
+This test cannot know whether
+the words are true.
+
+00:00:31.169 --> 00:00:32.747
+You can, once you see them.
+
+00:00:32.991 --> 00:00:36.997
+For that, version 2.7 has one
+more line for the test.
+
+00:00:37.517 --> 00:00:41.097
+Run it once on your machine, and Vitest
+writes into the file what
+
+00:00:41.117 --> 00:00:43.737
+people read instead of their orders:
+
+00:00:43.757 --> 00:00:48.307
+you have no orders yet. Now you see it, and so
+does whoever reviews the change.
+
+00:00:49.933 --> 00:00:54.765
+So you mend the page: now it says that it
+could not load the orders.
+
+00:00:54.785 --> 00:00:57.393
+The test fails, because the
+words have changed.
+
+00:00:57.917 --> 00:01:00.959
+Read the new words, and take them with -u.
+
+00:01:01.139 --> 00:01:05.527
+Now the test passes. If that message
+changes later, the test fails again.
+
+00:01:06.483 --> 00:01:09.872
+React Chaos does not say which
+message is wrong.
+
+00:01:09.892 --> 00:01:13.173
+It shows you what differs from the
+normal page, and you judge.
+
+00:01:13.717 --> 00:01:16.429
+Install React Chaos from npm.
+
+00:01:16.449 --> 00:01:20.689
+The guide, with a test to copy,
+is at reactchaos.dev.
