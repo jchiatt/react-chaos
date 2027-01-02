@@ -23,12 +23,14 @@ const examples = {
     name: 'Form fuzz',
     about:
       'A signup form with four bugs, fuzzed live against its own schema in your browser.',
+    // A file, because the examples' security policy takes no script in the page.
+    script: '/signup-guide.js',
   },
 };
 
 /** Gives a built example its address, a description, and a way back to its guide. */
 export function finishExample(name, folder) {
-  const { guide, name: tool, about } = examples[name];
+  const { guide, name: tool, about, script } = examples[name];
   const file = join(folder, 'index.html');
   const html = readFileSync(file, 'utf8');
   const head = `
@@ -45,7 +47,7 @@ export function finishExample(name, folder) {
     <nav class="react-chaos-back" aria-label="React Chaos">
       <a href="/">React Chaos</a>
       <a href="${guide}">Read the guide: ${tool}</a>
-    </nav>`;
+    </nav>${script ? `\n    <script src="${script}"></script>` : ''}`;
   const done = html.replace('</head>', head).replace('<body>', bar);
   if (!done.includes('react-chaos-back') || !done.includes('canonical'))
     throw new Error(`${file} has no <head> or <body> to finish`);

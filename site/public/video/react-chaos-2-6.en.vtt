@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:01.200 --> 00:00:03.312
+Ann is filling in a signup form.
+
+00:00:03.332 --> 00:00:06.042
+While she types, you deploy a new version.
+
+00:00:06.650 --> 00:00:09.452
+Then she presses a button for
+the club rules.
+
+00:00:09.482 --> 00:00:13.354
+Their code loads only now, and the file
+is gone from your server.
+
+00:00:13.374 --> 00:00:16.100
+The page goes empty, with
+everything she typed.
+
+00:00:16.683 --> 00:00:20.093
+On your machine it works, and in CI too:
+
+00:00:20.113 --> 00:00:22.475
+a fresh page gets the new files.
+
+00:00:22.495 --> 00:00:24.773
+Her tab still asks for an old one.
+
+00:00:25.350 --> 00:00:30.260
+This can happen when an app loads some code later,
+and the host deletes the old files.
+
+00:00:31.000 --> 00:00:36.492
+React Chaos is a library that tests how a React
+page copes when something goes wrong.
+
+00:00:36.512 --> 00:00:40.790
+Now one Playwright test plays this
+deploy, with an ordinary build.
+
+00:00:40.810 --> 00:00:45.460
+You say what the person typed, what they do
+next, and what has to survive.
+
+00:00:45.983 --> 00:00:50.415
+Scripts and styles of your site that the
+tab has not loaded yet are gone.
+
+00:00:50.435 --> 00:00:53.665
+The report says: stuck, the
+rules never came.
+
+00:00:54.047 --> 00:00:56.947
+And lost: the name is not there any more.
+
+00:00:57.967 --> 00:01:00.560
+This Try again button does not help:
+
+00:01:00.580 --> 00:01:02.137
+it asks for the same file.
+
+00:01:02.750 --> 00:01:07.642
+What helps is to load the page again, once,
+and put back what was typed.
+
+00:01:07.662 --> 00:01:09.192
+Ann's name is still there.
+
+00:01:09.534 --> 00:01:11.672
+She presses again, and reads the rules.
+
+00:01:12.006 --> 00:01:12.940
+Now the test passes.
+
+00:01:13.983 --> 00:01:19.103
+Old and new are the same build in this test,
+so a changed API goes unseen.
+
+00:01:19.650 --> 00:01:22.180
+Install React Chaos from npm.
+
+00:01:22.472 --> 00:01:26.280
+The guide, also for forms that keep
+their values in React state,
+
+00:01:26.392 --> 00:01:28.612
+is at reactchaos.dev.
