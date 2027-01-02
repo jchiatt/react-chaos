@@ -250,6 +250,8 @@ test('the page of 2.6 leads to a deploy that a visitor can try, on a phone too',
     viewport: { width: 390, height: 800 },
   });
   await page.getByRole('link', { name: 'The mended form' }).click();
+  const guide = page.getByRole('link', { name: 'Read the guide: Old tabs' });
+  await guide.waitFor();
   await page.getByLabel('Your name').fill('Ann Lee');
   await page.getByRole('button', { name: 'Deploy a new version' }).click();
   await page.getByRole('button', { name: 'Read the club rules' }).click();
@@ -258,6 +260,14 @@ test('the page of 2.6 leads to a deploy that a visitor can try, on a phone too',
   await page.getByRole('button', { name: 'Read the club rules' }).click();
   await page.getByRole('dialog', { name: 'Club rules' }).waitFor();
   expect(wrong.filter((said) => !said.includes('unsafe-eval'))).toEqual([]);
+
+  // The form with the bug is gone after the click, and the way to the guide is not.
+  await page.goto(`${site}/examples/signup?rules=planted&deploy=try`);
+  await page.getByRole('button', { name: 'Deploy a new version' }).click();
+  await page.getByRole('button', { name: 'Read the club rules' }).click();
+  await page.getByLabel('Your name').waitFor({ state: 'detached' });
+  await guide.click();
+  await page.waitForURL(/\/docs\/old-tab$/);
   await close();
 });
 

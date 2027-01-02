@@ -1,0 +1,33 @@
+React Chaos 2.6: transcript
+
+One narrator (a synthetic voice). The times are where each scene starts.
+
+0:00  Somebody types, you deploy
+Ann is filling in a signup form. While she types, you deploy a new version.
+
+0:06  One click, and the page is empty
+Then she presses a button for the club rules. Their code loads only now, and the file is gone from your server. The page goes empty, with everything she typed.
+
+0:16  A fresh page does not show it
+On your machine it works, and in CI too: a fresh page gets the new files. Her tab still asks for an old one.
+
+0:25  When it can happen
+This can happen when an app loads some code later, and the host deletes the old files.
+
+0:30  One Playwright test
+React Chaos is a library that tests how a React page copes when something goes wrong. Now one Playwright test plays this deploy, with an ordinary build. You say what the person typed, what they do next, and what has to survive.
+
+0:45  What it reports
+Scripts and styles of your site that the tab has not loaded yet are gone. The report says: stuck, the rules never came. And lost: the name is not there any more.
+
+0:57  "Try again" does not help
+This Try again button does not help: it asks for the same file.
+
+1:02  Load the page again, once
+What helps is to load the page again, once, and put back what was typed. Ann's name is still there. She presses again, and reads the rules. Now the test passes.
+
+1:13  What the test cannot see
+Old and new are the same build in this test, so a changed API goes unseen.
+
+1:19  Install it
+Install React Chaos from npm. The guide, also for forms that keep their values in React state, is at reactchaos.dev.

@@ -1,5 +1,15 @@
 [
   {
+    "release": "2.6.0",
+    "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.6.0/react-chaos-2-6.mp4",
+    "file": "react-chaos-2-6.mp4",
+    "bytes": 9332367,
+    "sha256": "0e6d2f0d49245c0f96792144ff8e019fd915011f48807c4926d129531aadede5",
+    "caption": "A deploy, a click, an empty page",
+    "length": "1:30",
+    "spokenLength": "a minute and a half"
+  },
+  {
     "release": "2.5.0",
     "url": "https://github.com/jchiatt/react-chaos/releases/download/v2.5.0/react-chaos-2-5.mp4",
     "file": "react-chaos-2-5.mp4",
