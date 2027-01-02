@@ -107,7 +107,11 @@ export function inputType(
   if (element.tagName !== 'INPUT') {
     return { reason: `its element is a <${element.tagName.toLowerCase()}>` };
   }
-  const type = (element as HTMLInputElement).type;
+  const { type, readOnly } = element as HTMLInputElement;
+  // Such as the box of a library's dropdown.
+  if (readOnly && element.matches('[role="combobox"]')) {
+    return { reason: 'its input is read-only, so nobody can type into it' };
+  }
   if (!INPUT_TYPES.includes(type)) {
     return {
       reason: `its input is type="${type}", which form fuzz does not drive yet`,
@@ -171,9 +175,15 @@ export function findElement(
   selector: string | undefined,
 ): Element | undefined {
   if (selector) return form.querySelector(selector) ?? undefined;
+  return namedControls(form, name)[0];
+}
+
+/** Every control of the form with this name or id. */
+export function namedControls(form: HTMLFormElement, name: string): Element[] {
   const control = form.elements.namedItem(name);
-  if (!control) return undefined;
-  // A RadioNodeList: several controls share the name.
-  if (!(control instanceof Element)) return control[0] as Element | undefined;
-  return control;
+  if (!control) return [];
+  // A RadioNodeList when several controls share the name.
+  return control instanceof Element
+    ? [control]
+    : ([...control] as unknown as Element[]);
 }

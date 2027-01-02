@@ -7,11 +7,12 @@ const verdict = (v: FormFuzzCase['schema']['dom']) =>
 /** One line for what a case entered, and what the schema, the form and the payload made of it. */
 export function describeCase(c: FormFuzzCase): string {
   const entered =
-    c.dom === c.input ? show(c.input) : `${show(c.input)} → ${show(c.dom)}`;
+    c.unset ??
+    `${c.entry} ${c.dom === c.input ? show(c.input) : `${show(c.input)} → ${show(c.dom)}`}`;
   const ui = c.ui.submitted
     ? `sent ${show(c.sent)}`
     : `blocked${c.ui.message ? `, said "${c.ui.message}"` : ''}`;
-  return `${c.entry} ${entered}  schema ${verdict(c.schema.dom)}  form ${ui}`;
+  return `${entered}  schema ${verdict(c.schema.dom)}  form ${ui}`;
 }
 
 /**
@@ -32,12 +33,20 @@ export function formatFormFuzz(report: FormFuzzReport): string {
   ];
   for (const problem of report.problems) out.push(`! ${problem}`);
   for (const field of report.fields) {
-    if (!field.reached)
+    if (!field.reached && !field.choice)
       out.push(
         `? ${field.name} unreached: ${field.reason}. That proves nothing.`,
       );
   }
-  for (const note of report.notes) out.push(`· ${note}`);
+  // A note on a field stands by its findings, or here when it has none.
+  const unseen = new Map(
+    report.causes.flatMap(({ field }) => {
+      const note = report.fields.find((f) => f.name === field)?.unseen;
+      return note === undefined ? [] : [[field, note] as const];
+    }),
+  );
+  const moved = new Set(unseen.values());
+  for (const note of report.notes) if (!moved.has(note)) out.push(`· ${note}`);
 
   const byId = new Map(report.cases.map((c) => [c.id, c]));
   for (const cause of report.causes) {
@@ -46,6 +55,9 @@ export function formatFormFuzz(report: FormFuzzReport): string {
     out.push(
       '',
       `✗ ${cause.cause} (${cause.kind}, ${n} ${n === 1 ? 'case' : 'cases'})`,
+      ...(unseen.has(cause.field)
+        ? [`    Do this first. ${unseen.get(cause.field)}`]
+        : []),
       `    ${example.id}  ${describeCase(example)}`,
       `      ${cause.example.message}`,
     );

@@ -16,6 +16,8 @@ npm install --save-dev react-chaos vitest @vitest/browser-playwright vitest-brow
 npx playwright install chromium firefox
 ```
 
+Vitest 5 needs Vite 6.4 or newer, and Node.js 22.12 or newer, or 24. In an app on Vite 5 the first line ends with `ERESOLVE`. Add `vite@7` to it, which updates your app too.
+
 <Sample file="form-fuzz/vitest.config.ts" title="vitest.config.ts" />
 
 Copy this test and run it with `npx vitest run`. The form in it has a mistake. It uses Zod (`npm install zod`), and any [Standard Schema](https://standardschema.dev) works, such as Valibot or ArkType.
@@ -44,9 +46,56 @@ Now the test passes.
 
 :::caution[Do not run this against a live service]
 The browser's own submission of the form is held back while a run is going, so the page does not go anywhere. What your code does on submit still happens, for every case: a request from your handler, and a React or Next.js server action, are really sent. Give the form a handler that only records.
+
+The same goes for what your page does the moment a field changes. If it saves a preference when a box is ticked, mock that too, or put the box in `ignore`.
 :::
 
-The test has two minutes, because Vitest stops a browser test after 15 seconds. Expect about 5 seconds for each field in each browser.
+## A form in a page
+
+Your form may not look like the one above. It sits in a page that sends by itself. The API has other names than the schema. There is a box to tick, and the dropdown comes from a library. You need no change in the page. This is one, with a dropdown from Radix, as shadcn/ui has it. To try it as it is, install what it uses, and copy the three files:
+
+```sh
+npm install @radix-ui/react-select zod
+```
+
+<Sample file="form-fuzz/JoinPage.tsx" title="JoinPage.tsx" />
+
+<Sample file="form-fuzz/api.ts" title="api.ts" />
+
+<Sample file="form-fuzz/join.test.tsx" title="join.test.tsx" />
+
+- **`vi.mock`** takes the place of the module that sends. Keep each thing sent once, under the schema's names: `sent` has to return the same object until the next one is sent.
+- **What the page needs around it**, such as a router or a query client, goes into `page()`.
+- **`plugins` and `resolve`** of your `vite.config.ts` have to be in `vitest.config.ts` too.
+- **If the first run ends with `Invalid hook call`**, run it again. Vite had to prepare a package in the middle of the test.
+
+### Dropdowns, checkboxes and radio buttons
+
+They are set from `valid` before each case: a dropdown to the value of its option, a checkbox to `true` or `false` (or to what it sends, `'on'`), several checkboxes of one name to a list. Write what your schema takes.
+
+One thing is tested of them: the form with nothing chosen there. That is the case `plan/empty` or `terms/empty`. It finds a consent box that the schema requires and the form does not. Their other values are not tested, and `notes` in the report says so.
+
+### A dropdown from a library
+
+Many libraries keep a control of the browser's own behind what they draw, and that one is set. The dropdowns of Radix and React Aria need nothing more if they have a `name`. Without one, point to it, as the test above does with `fields`. If the form sends nothing because of such a field, the report has the line to add.
+
+The dropdowns of MUI and Base UI always need that line, also with a `name`. They keep the value in a text input out of sight. Without the line the awkward text goes in there, and the findings about it are faults that nobody can meet. The report says so right by them. This one is from Base UI:
+
+<Sample file="form-fuzz/base-select.test.tsx" region="dropdown" />
+
+<Sample file="form-fuzz/base-select.test.tsx" region="fields" />
+
+In MUI, `<Select name="plan">` and `<TextField select name="plan">` take the same line. If the form has more than one such dropdown, point to the button before the input of that name: `:has(+ [name="plan"])`. The report writes the line for each.
+
+Others, such as those of Headless UI, Mantine and Ant Design, have nothing to set, and neither do the radio buttons of Headless UI. Choose in `reset`, as a person does, and leave the field out with `ignore`:
+
+<Sample file="form-fuzz/listbox.test.tsx" region="by-hand" />
+
+### How long it takes
+
+Expect about 5 seconds for each field you can type into, in each browser. A form of twelve such fields takes a minute. Vitest stops a browser test after 15 seconds, so the tests here give it two minutes. Each click you add to `reset` runs again for every case.
+
+For a first look, `budget: 40` runs 40 cases and takes about 10 seconds. To work on one finding, use `only`.
 
 ## Read the report
 
@@ -83,7 +132,7 @@ With the four bugs fixed, all 77 cases pass in Chromium and in Firefox. That tak
 
 Some rewrites keep the meaning and are not findings, such as an email field that trims spaces. If the schema is right to accept a suspect, say so: `allow: { website: ['scheme-data'] }`.
 
-A field it cannot drive is `unreached`, and the report is not `ok` until you put the field in `ignore`.
+A field that it can neither type into nor set is `unreached`, and the report is not `ok` until you put the field in `ignore`.
 
 ## Options
 
@@ -93,7 +142,7 @@ A field it cannot drive is `unreached`, and the report is not `ok` until you put
 | `schema`  | Required. A Standard Schema for an object.                                              |
 | `driver`  | Required. `vitestDriver(commands)` in a test, or `pageDriver()` in your app.            |
 | `form`    | Required. The `<form>`, or a function that returns it when `reset` replaces it.         |
-| `valid`   | Required. A valid value for every field, as a person types it.                          |
+| `valid`   | Required. A valid value for every field, as a person types or chooses it.               |
 | `sent`    | Required. Returns the last thing sent. A new submission has to return a new object.     |
 | `reset`   | Puts the form back to its first render before each case. A new `key` does it.           |
 | `budget`  | Runs at most this many cases, chosen by the seed.                                       |
@@ -112,11 +161,11 @@ A field it cannot drive is `unreached`, and the report is not `ok` until you put
 
 Vitest's `userEvent.type` types an emoji as two broken halves in Chromium, and reads `{` and `[` as the names of keys, so `{x}[y]` arrives as `xUnknown`. `formFuzzCommands` drive Playwright's keyboard instead, so the form gets what a person's keyboard gives it.
 
-`pageDriver()` runs inside a page, for a demo or to replay a case. It types through the browser's own editing, so `maxlength` and the clean-up of numbers and email addresses work as they do for a person. A test holds its report on a form with bugs against that of the other driver, in Chromium and Firefox. It sends no key events, so a field that filters keys behaves differently. Use `vitestDriver` in tests.
+`pageDriver()` runs inside a page, for a demo or to replay a case. It types through the browser's own editing, so `maxlength` and the clean-up of numbers and email addresses work as they do for a person. A test holds its report on a form with bugs against that of the other driver, in Chromium and Firefox. It sends no key events, so a field that filters keys behaves differently. It makes no choice in a dropdown, a checkbox or radio buttons, since your own app may save it: choose in `reset` what `valid` has. Use `vitestDriver` in tests, where the browser belongs to the test.
 
 ## What it cannot do
 
-- **Flat forms only.** It matches fields to inputs by `name`: text, search, email, URL, telephone, password, number and date inputs, and text areas. Nested fields, lists, selects, checkboxes and forms in several steps are not covered.
+- **Flat forms only.** It matches fields to inputs by `name`: text, search, email, URL, telephone, password, number and date inputs, and text areas. It sets dropdowns, checkboxes and radio buttons. Nested fields, lists and forms in several steps are not covered.
 - **It does not test your server.** It compares the form with a schema in the browser.
 - **It does not paste.** It inserts text at once, but an `onPaste` handler does not hear it.
 - **It does not run in jsdom or happy-dom**, which do not rewrite input the way browsers do.
@@ -147,11 +196,15 @@ The values come from a fixed list: blanks, emoji, characters that turn the direc
 
 ### First, a form with nothing wrong
 
-It fills every field with `valid`, leaves the last one, and submits. The schema has to accept that, no field may be marked invalid, the submit button has to be enabled, and the form has to send what it should. If not, the report says what is wrong, and no case runs.
+It sets every dropdown, checkbox and radio button from `valid`, fills every other field, leaves the last one, and submits. The schema has to accept that, no field may be marked invalid, the submit button has to be enabled, and the form has to send what it should. If not, the report says what is wrong, and no case runs.
 
 ### Then one value in one field
 
 For each case it resets the form, fills in `valid` again, and enters one awkward value into one field. Most are typed key by key. Line breaks, invisible characters and very long texts are inserted at once, the way an input method (IME) does it. Dates are filled in whole. Then it leaves the field with Tab, reads what the field holds, and submits.
+
+Where the form lets a person choose nothing, one more case leaves a dropdown, a checkbox or a group of radio buttons that way. What it sends then may be `""`, `false`, `null` or nothing at all, and the schema is asked about the one that it sent. A submit button that is disabled until you choose is no finding.
+
+Some inputs are out of sight and out of the keyboard's way, with `aria-hidden` and `tabindex="-1"`. A dropdown's value may be in one, or it is a trap for robots that has to stay empty. Nobody can type there, but the fuzzer does, and the report says what to add, by the findings if there are any: `fields` for the dropdown, or `ignore` for the trap.
 
 ### What the schema says
 
@@ -184,7 +237,7 @@ These are the suspects: blank text where the schema refuses an empty one, `""` a
 
 ### When the report is `ok`
 
-When there are no problems, no findings, no cases that were skipped and no fields that are `unreached`. A `<select>`, a checkbox and a field that is not on the page are all `unreached`.
+When there are no problems, no findings, no cases that were skipped and no fields that are `unreached`. A field that is not on the page is `unreached`, and so is a dropdown without the option that `valid` names.
 
 `report.causes` has the bugs to fix, and `report.findings` has every case that shows one. Two crashes with different errors are two causes.
 

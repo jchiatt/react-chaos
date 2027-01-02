@@ -8,10 +8,26 @@ import {
 } from './classify';
 import { casesFor, LONGEST_BOUNDARY, type PlannedCase } from './corpus';
 import {
+  canBeUnset,
+  choiceControls,
+  choiceKind,
+  choiceMarks,
+  GROUP,
+  choose,
+  choosesNothing,
+  guessSelector,
+  buttonSelector,
+  canBeMarked,
+  isUnseenText,
+  isUnset,
+  type Choice,
+} from './choices';
+import {
   findElement,
   groupFor,
   inputType,
   limitsFor,
+  namedControls,
   readSchemaShape,
   type SchemaField,
 } from './fields';
@@ -30,7 +46,14 @@ import type {
   FormFuzzVerdict,
 } from './types';
 
+/** A field's name as a key and as an item, to copy into the options. */
+const inCode = (name: string) =>
+  /^[a-z_$][\w$]*$/i.test(name)
+    ? [name, `'${name}'`]
+    : [JSON.stringify(name), JSON.stringify(name)];
+
 const ATTRIBUTE = 'data-form-fuzz';
+const GUIDE = 'https://reactchaos.dev/docs/form-fuzz#a-dropdown-from-a-library';
 
 interface Reached {
   name: string;
@@ -50,6 +73,14 @@ interface Baseline {
 }
 
 class Problem extends Error {}
+
+/** Without this choice the form has fewer fields, so no case can leave it out. */
+class Needed extends Error {}
+
+type Verdict = FormFuzzVerdict & {
+  value?: unknown;
+  values: Record<string, unknown>;
+};
 
 function firstLine(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split(
@@ -245,6 +276,14 @@ function linkedLines(el: Element): Set<string> {
   return found;
 }
 
+const linkedTo = (els: Element[]) =>
+  new Set(els.flatMap((el) => [...linkedLines(el)]));
+
+const markedInvalid = (el: Element) =>
+  ['true', 'grammar', 'spelling'].includes(
+    el.getAttribute('aria-invalid') ?? '',
+  );
+
 function liveLines(form: Element): Set<string> {
   const found = new Set<string>();
   for (const region of form.querySelectorAll(
@@ -307,6 +346,9 @@ async function fuzz(
         : 32;
   const problems: string[] = [];
   const notes: string[] = [];
+  // A test has a browser to itself. In somebody's own app a choice may be
+  // saved for good, and not every one can be put back: there, none is made.
+  const inApp = driver.name === 'page';
 
   const shape = readSchemaShape(schema);
   if (shape.note) notes.push(shape.note);
@@ -325,17 +367,103 @@ async function fuzz(
     return form;
   };
 
-  /** Resets the form and tags every reached field, so the driver can find it. */
-  const prepare = async (): Promise<HTMLFormElement> => {
+  const controlsOf = (form: HTMLFormElement, choice: Choice) =>
+    choiceControls(form, choice.name, choice.selector);
+
+  /** What the hidden inputs of a checkbox's name send while it is unticked. */
+  const sentUnticked = (form: HTMLFormElement, name: string) =>
+    (namedControls(form, name) as HTMLInputElement[])
+      .filter((el) => el.type === 'hidden')
+      .map((el) => el.value);
+
+  /** `valid` for a choice, as `choose` takes it. */
+  const wantedOf = (form: HTMLFormElement, { name, kind }: Choice) => {
+    const wanted = options.valid[name];
+    return kind === 'checkbox' &&
+      sentUnticked(form, name).includes(String(wanted))
+      ? false
+      : wanted;
+  };
+
+  /** Sets a choice, or says why it cannot. In somebody's own app it only looks. */
+  const setChoice = async (
+    form: HTMLFormElement,
+    choice: Choice,
+    wanted = wantedOf(form, choice),
+  ): Promise<string | undefined> => {
+    const why = choose(controlsOf(form, choice), choice.name, wanted, inApp);
+    // React renders what it changed before anything reads or sets it again.
+    await Promise.resolve();
+    return why;
+  };
+
+  /**
+   * Sets every choice but `leave`, and returns those that the form did not
+   * take, with the reason. One may depend on another, in any order: a list of
+   * states that fills, or is emptied, once the country is chosen. So it goes
+   * round until all of them hold, or a round brings nothing new.
+   */
+  const setChoices = async (
+    form: HTMLFormElement,
+    choices: Choice[],
+    leave?: Choice,
+  ): Promise<Map<Choice, string>> => {
+    const rest = choices.filter((choice) => choice !== leave);
+    let failed = new Map<Choice, string>();
+    for (let round = 0; round <= rest.length; round++) {
+      // The one to leave may show up, with a choice in it, only after another.
+      if (leave) await setChoice(form, leave, null);
+      const refused = new Map<Choice, string>();
+      for (const choice of rest) {
+        const why = await setChoice(form, choice);
+        if (why) refused.set(choice, why);
+      }
+      if (rest.length) await settle();
+      failed = new Map();
+      for (const choice of rest) {
+        const { name } = choice;
+        const wanted = wantedOf(form, choice);
+        if (choose(controlsOf(form, choice), name, wanted, true))
+          failed.set(
+            choice,
+            refused.get(choice) ??
+              `form fuzz set it to ${show(wanted)}, but the form did not keep that`,
+          );
+      }
+      const left = !leave || isUnset(controlsOf(form, leave));
+      if (!failed.size && left) break;
+    }
+    return failed;
+  };
+
+  /**
+   * Resets the form, sets every choice but `leave`, and tags every reached
+   * field, so the driver can find it.
+   */
+  const prepare = async (leave?: Choice): Promise<HTMLFormElement> => {
     await options.reset?.();
     await settle();
     const form = resolveForm();
+    for (const [{ name }, why] of await setChoices(form, choices, leave))
+      throw leave
+        ? new Needed(
+            `with "${leave.name}" ${leave.unset}, "${name}" cannot be set: ${why}`,
+          )
+        : new Problem(`After reset, "${name}" could not be set: ${why}.`);
+    if (leave && !controlsOf(form, leave).length)
+      throw new Needed(`"${leave.name}" is not in the form without a choice`);
+    const find = (field: Reached) =>
+      findElement(form, field.name, field.selector);
     for (const field of reached) {
-      const el = findElement(form, field.name, field.selector);
+      const el = find(field);
       if (!el)
-        throw new Problem(
-          `After reset, the form has no input for "${field.name}".`,
-        );
+        throw leave
+          ? new Needed(
+              `with "${leave.name}" ${leave.unset}, the form has no input for "${field.name}"`,
+            )
+          : new Problem(
+              `After reset, the form has no input for "${field.name}".`,
+            );
       el.setAttribute(ATTRIBUTE, `${run}:${field.name}`);
     }
     submitButton(form).setAttribute(ATTRIBUTE, `${run}: submit`);
@@ -364,6 +492,18 @@ async function fuzz(
   const element = (form: HTMLFormElement, field: Reached) =>
     form.querySelector<HTMLInputElement>(selector(field.name))!;
 
+  /** The elements that carry a field's `aria-invalid` and its link to the error. */
+  const marksOf = (form: HTMLFormElement, field: Reached | Choice) =>
+    'kind' in field
+      ? choiceMarks(controlsOf(form, field), form)
+      : [element(form, field)];
+
+  /** The elements of a choice alone, without the group around them. */
+  const faces = (form: HTMLFormElement, choice: Choice) => [
+    ...controlsOf(form, choice),
+    ...marksOf(form, choice).filter((el) => !el.matches(GROUP)),
+  ];
+
   /** Fills every reached field with its baseline value, and empties `clear`. */
   const fillBaseline = async (form: HTMLFormElement, clear?: string) => {
     const entries = reached.map(
@@ -383,14 +523,14 @@ async function fuzz(
   const verdict = async (
     form: HTMLFormElement,
     name: string,
-    value: string | undefined,
-  ): Promise<
-    FormFuzzVerdict & { value?: unknown; values: Record<string, unknown> }
-  > => {
+    value: unknown,
+    leftOut = false,
+  ): Promise<Verdict> => {
     const values: Record<string, unknown> = { ...options.valid };
     for (const field of reached)
       values[field.name] = element(form, field).value;
     if (value !== undefined) values[name] = value;
+    if (leftOut) delete values[name];
     const result = await schema['~standard'].validate(
       options.input ? options.input(values) : values,
     );
@@ -417,7 +557,46 @@ async function fuzz(
     };
   };
 
+  /**
+   * The schema's verdicts on a choice left unset, for each way a form may put
+   * that: an unticked box is `false` in state and nothing at all in FormData.
+   */
+  const unsetVerdicts = async (form: HTMLFormElement, choice: Choice) => {
+    const wanted = options.valid[choice.name];
+    const ways: unknown[] = Array.isArray(wanted)
+      ? [[]]
+      : choice.kind !== 'checkbox'
+        ? ['']
+        : [
+            ...(wanted === true ? [false] : []),
+            ...sentUnticked(form, choice.name),
+          ];
+    // Only a form that sends one of these shows that it means them.
+    const guesses =
+      choice.kind !== 'checkbox'
+        ? [null]
+        : typeof wanted === 'number'
+          ? [0]
+          : [];
+    const found: (Verdict & { guess?: boolean })[] = [];
+    let thrown: unknown;
+    for (const way of [undefined, ...ways, ...guesses]) {
+      try {
+        found.push({
+          ...(await verdict(form, choice.name, way, way === undefined)),
+          guess: way !== undefined && !ways.includes(way),
+        });
+      } catch (error) {
+        // `input` may be written for the one way this form has.
+        thrown = error;
+      }
+    }
+    if (!found.length) throw thrown;
+    return found;
+  };
+
   // Map the fields.
+  const choices: Choice[] = [];
   const reached: Reached[] = [];
   const fields: FormFuzzField[] = [];
   const unreached: string[] = [];
@@ -432,8 +611,67 @@ async function fuzz(
       error instanceof Problem ? [error.message] : [String(error)],
     );
   }
+  // The choices first, and each one is made: a field may show only then.
+  const canLeave = new Set<Choice>();
+  const notSet = new Map<string, string>();
+  const findChoices = (form: HTMLFormElement): number => {
+    const known = choices.length;
+    for (const name of names) {
+      if (notSet.has(name) || choices.some((c) => c.name === name)) continue;
+      const selector = options.fields?.[name];
+      const controls = choiceControls(form, name, selector);
+      const kind = choiceKind(controls[0]);
+      if (!kind) continue;
+      const choice: Choice = {
+        name,
+        kind,
+        selector,
+        unset: kind === 'checkbox' ? 'left unticked' : 'left without a choice',
+        unseenText: controls.some(isUnseenText),
+      };
+      const wanted = wantedOf(form, choice);
+      if (!(name in options.valid)) {
+        notSet.set(name, '`valid` has no value for it');
+        continue;
+      }
+      if (inApp && choose(controls, name, wanted, true)) {
+        notSet.set(
+          name,
+          'pageDriver runs in your own app, which may save what is chosen, so form fuzz chooses nothing there; choose it in `reset`, as `valid` has it',
+        );
+        continue;
+      }
+      choices.push(choice);
+      if (
+        !inApp &&
+        !choosesNothing(wanted) &&
+        canBeUnset(controls, options.reset !== undefined) &&
+        choiceMarks(controls, form).length > 0
+      )
+        canLeave.add(choice);
+    }
+    return choices.length - known;
+  };
+  // One choice may bring the next one on the page.
+  while (findChoices(form) > 0) {
+    for (const [choice, why] of await setChoices(form, choices)) {
+      choices.splice(choices.indexOf(choice), 1);
+      canLeave.delete(choice);
+      notSet.set(choice.name, why);
+    }
+  }
   for (const name of names) {
     const spec = schemaFields.get(name);
+    const choice = choices.find((c) => c.name === name);
+    if (choice) {
+      fields.push({
+        name,
+        choice: choice.kind,
+        reached: false,
+        limits: limitsFor(undefined, spec),
+      });
+      continue;
+    }
     const el = findElement(form, name, options.fields?.[name]);
     const field: FormFuzzField = {
       name,
@@ -441,6 +679,11 @@ async function fuzz(
       limits: limitsFor(el, spec),
     };
     fields.push(field);
+    if (notSet.has(name)) {
+      field.reason = notSet.get(name);
+      unreached.push(name);
+      continue;
+    }
     if (!el) {
       field.reason = options.fields?.[name]
         ? `nothing in the form matches ${options.fields[name]}`
@@ -454,13 +697,21 @@ async function fuzz(
       // Component libraries put the name on a hidden input beside the one
       // that a person types into. A token has no such input.
       if ((el as HTMLInputElement).type === 'hidden') {
-        const [key, item] = /^[a-z_$][\w$]*$/i.test(name)
-          ? [name, `'${name}'`]
-          : [JSON.stringify(name), JSON.stringify(name)];
+        const [key, item] = inCode(name);
         field.reason += `; name the input a person types into with fields: { ${key}: '<selector>' }, or leave this field out with ignore: [${item}] if nobody types into it`;
       }
       unreached.push(name);
       continue;
+    }
+    if (isUnseenText(el)) {
+      const [key, item] = inCode(name);
+      const button = buttonSelector(form, el);
+      field.unseen =
+        `${name}: nobody can type into its input, which is out of sight. ` +
+        (button
+          ? `To have the dropdown beside it set instead, add fields: { ${key}: '${button}' }.`
+          : `If it has to stay empty, add ignore: [${item}].`);
+      notes.push(field.unseen);
     }
     field.type = type.type;
     field.group = groupFor(type.type, el, spec);
@@ -479,7 +730,7 @@ async function fuzz(
       emptyRejected: false,
     });
   }
-  if (!reached.length)
+  if (!reached.length && !choices.length)
     problems.push('No field in the schema has an input form fuzz can drive.');
 
   // Plan the cases.
@@ -492,6 +743,17 @@ async function fuzz(
       omitted,
     );
   });
+  for (const { name, unset } of canLeave) {
+    planned.push({
+      id: `${name}/empty`,
+      field: name,
+      tag: 'empty',
+      input: '',
+      entry: 'fill',
+      exact: true,
+      about: `The control is ${unset}.`,
+    });
+  }
   if (omitted.length) {
     notes.push(
       `Left out boundary cases longer than ${LONGEST_BOUNDARY.toLocaleString('en')} characters, the most form fuzz builds: ${omitted.join(', ')}.`,
@@ -531,6 +793,7 @@ async function fuzz(
     );
   }
   if (problems.length) return finish([], problems);
+  plan = plan.filter((c) => !unreached.includes(c.field));
   if (!plan.length) return finish([], ['No cases to run.']);
 
   async function checkBaseline(): Promise<Baseline> {
@@ -543,6 +806,14 @@ async function fuzz(
           `valid.${field.name} is ${show(wanted)}, but the ${field.type} input holds ${show(value)}. Pick a baseline the browser keeps as it is.`,
         );
       }
+    }
+    for (const choice of choices) {
+      const { name } = choice;
+      const wanted = wantedOf(form, choice);
+      if (choose(controlsOf(form, choice), name, wanted, true))
+        problems.push(
+          `Form fuzz set "${name}" to ${show(options.valid[name])}, but the form did not keep it. ${byHand([name])}`,
+        );
     }
     const check = await verdict(form, '', undefined);
     if (!check.ok || !check.value) {
@@ -572,13 +843,23 @@ async function fuzz(
         );
       }
     }
+    for (const choice of choices) {
+      if (marksOf(form, choice).some(markedInvalid))
+        problems.push(
+          `The form marks "${choice.name}" aria-invalid at the baseline.`,
+        );
+    }
     const before = new Set(lines(form));
     const linked = new Map(
-      reached.map((field) => [field.name, linkedLines(element(form, field))]),
+      [...reached, ...choices].map((field) => [
+        field.name,
+        linkedTo(marksOf(form, field)),
+      ]),
     );
     if (submitButton(form).matches(':disabled')) {
       problems.push(
         'The submit button is disabled at the baseline `valid`, so the form cannot submit it.',
+        ...notChosen(form),
       );
       return emptyBaseline();
     }
@@ -594,10 +875,14 @@ async function fuzz(
       return emptyBaseline();
     }
     if (Object.is(payload, sentBefore)) {
+      for (const { name, unseenText } of choices)
+        if (unseenText && !choosesNothing(options.valid[name]))
+          notTaken(name, false);
       const shown = lines(form).filter((line) => !before.has(line));
       problems.push(
         'The form did not submit the baseline `valid` (`sent()` returned the same value).' +
           (shown.length ? ` It showed: ${shown.join(' / ')}.` : ''),
+        ...notChosen(form),
       );
       return emptyBaseline();
     }
@@ -608,10 +893,26 @@ async function fuzz(
       return emptyBaseline();
     }
     // The payload contract is fixed by the options, never guessed from the baseline.
-    for (const m of mismatches(payload, contract(check.values, parsed))) {
+    const wrong = mismatches(payload, contract(check.values, parsed));
+    for (const m of wrong) {
+      if (choices.some((c) => c.name === m.key && c.unseenText))
+        notTaken(m.key);
       problems.push(
         `At the baseline, ${describeMismatch(m)} (the contract is the ${options.payload === 'raw' ? "form's text" : "schema's output"}). Make \`sent\` return what the form submitted${options.payload === 'raw' ? '' : ", pass `payload: 'raw'` if it submits the text as typed"}, or \`ignore\` keys the contract does not cover.`,
       );
+    }
+    // What nobody set is sent as it was: the line to add is what helps then.
+    if (wrong.some((m) => unreached.includes(m.key)))
+      problems.push(...notChosen(form));
+    // The one proof that a library took what was put in its unseen input.
+    const sentValues = payload as Record<string, unknown>;
+    for (const { name, unseenText } of choices) {
+      if (
+        unseenText &&
+        !choosesNothing(options.valid[name]) &&
+        sentValues[name] === undefined
+      )
+        notTaken(name);
     }
     for (const field of reached) {
       field.emptyRejected = !(await verdict(form, field.name, '')).ok;
@@ -620,6 +921,66 @@ async function fuzz(
       form.isConnected ? lines(form).filter((line) => !before.has(line)) : [],
     );
     return { lines: before, linked, success };
+  }
+
+  /** Takes back that a choice was set: nothing shows that the form saw it. */
+  function notTaken(name: string, submitted = true): void {
+    if (unreached.includes(name)) return;
+    const field = fields.find((f) => f.name === name)!;
+    delete field.choice;
+    field.reason = `form fuzz put ${show(options.valid[name])} in its unseen input, but ${submitted ? 'the form did not send that' : 'nothing was sent, so nothing shows that the form took it'}`;
+    notSet.set(name, field.reason);
+    unreached.push(name);
+  }
+
+  /** The way out for controls form fuzz cannot set. */
+  function byHand(names: string[]): string {
+    const them = names.length > 1 ? 'them' : 'it';
+    const add = names.filter((name) => !ignore.has(name));
+    return (
+      `Choose ${them} in \`reset\`, as a person does` +
+      (add.length
+        ? `, and add ignore: [${add.map((name) => inCode(name)[1]).join(', ')}]`
+        : '') +
+      `. How: ${GUIDE}`
+    );
+  }
+
+  /** Fields nobody set, when the form does not submit `valid`, and how to get them set. */
+  function notChosen(form: HTMLFormElement): string[] {
+    const ignored = Object.keys(options.valid).filter((n) => ignore.has(n));
+    const hard: string[] = [];
+    const easy: string[] = [];
+    const selectors: string[] = [];
+    for (const name of [...unreached, ...ignored]) {
+      const wanted = options.valid[name];
+      if (wanted === undefined) continue;
+      const found =
+        ignore.has(name) &&
+        !notSet.has(name) &&
+        choiceControls(form, name, options.fields?.[name]).length > 0;
+      const guess = found ? undefined : guessSelector(form, wanted);
+      if (guess) selectors.push(`${inCode(name)[0]}: '${guess}'`);
+      (found || guess ? easy : hard).push(name);
+    }
+    // What the form may well have taken is the last to suspect.
+    const sure = hard.filter((n) => !choices.some((c) => c.name === n));
+    if (easy.length || sure.length) hard.splice(0, hard.length, ...sure);
+    const start = (names: string[]) =>
+      `Nothing set ${names.join(', ')}, which may be why.`;
+    const taken = easy.filter((name) => ignore.has(name));
+    const steps = [
+      taken.length && `take ${taken.join(', ')} out of \`ignore\``,
+      selectors.length && `add fields: { ${selectors.join(', ')} }`,
+    ].filter(Boolean);
+    return [
+      ...(easy.length
+        ? [
+            `${start(easy)} To have ${easy.length > 1 ? 'them' : 'it'} set from \`valid\`, ${steps.join(' and ')}.`,
+          ]
+        : []),
+      ...(hard.length ? [`${start(hard)} ${byHand(hard)}`] : []),
+    ];
   }
 
   /** What the payload should hold: the schema's output, or the form's text. */
@@ -686,8 +1047,12 @@ async function fuzz(
 
   async function runAll() {
     for (const planned of plan) {
-      const field = reached.find((f) => f.name === planned.field)!;
-      let result = await runCase(planned, field, planned.input);
+      const field = [...reached, ...choices].find(
+        (f) => f.name === planned.field,
+      )!;
+      const first = await runCase(planned, field, planned.input);
+      if (!first) continue;
+      let result = first;
       // Shrink the first long input behind each cause; short ones read fine as
       // they are. A maxlength cut or an unannounced error shows with any input
       // long or wrong enough, so its minimal input would say nothing.
@@ -707,7 +1072,7 @@ async function fuzz(
         const { minimal } = await shrinkInput(
           planned.input,
           async (candidate) =>
-            (await runCase(planned, field, candidate)).findings.some(
+            (await runCase(planned, field, candidate))!.findings.some(
               (f) => f.cause === target.cause,
             ),
           shrinkSteps,
@@ -726,11 +1091,13 @@ async function fuzz(
     }
   }
 
+  /** `undefined` for a choice that turns out to be one the form cannot be tested without. */
   async function runCase(
     planned: PlannedCase,
-    field: Reached,
+    field: Reached | Choice,
     input: string,
-  ): Promise<FormFuzzCase> {
+  ): Promise<FormFuzzCase | undefined> {
+    const choice = 'kind' in field ? field : undefined;
     const base = {
       id: planned.id,
       field: field.name,
@@ -738,6 +1105,7 @@ async function fuzz(
       about: planned.about,
       entry: planned.entry,
       input,
+      ...(choice ? { unset: choice.unset } : {}),
     };
     const errors: string[] = [];
     const onError = (event: ErrorEvent | PromiseRejectionEvent) => {
@@ -752,10 +1120,21 @@ async function fuzz(
       event.preventDefault();
       event.stopImmediatePropagation();
     };
-    const form = await fillBaseline(await prepare(), field.name);
-    const el = element(form, field);
+    let form: HTMLFormElement;
+    try {
+      form = await fillBaseline(await prepare(choice), field.name);
+    } catch (error) {
+      if (!(error instanceof Needed)) throw error;
+      notes.push(`${planned.id} was left out: ${error.message}.`);
+      return undefined;
+    }
+    const el = choice
+      ? (controlsOf(form, choice)[0] as HTMLInputElement)
+      : element(form, field as Reached);
+    if (choice && !isUnset(controlsOf(form, choice)))
+      return skipped(base, 'it has a choice right after `reset`');
     const target = selector(field.name);
-    let dom = el.value;
+    let dom = choice ? '' : el.value;
     let entryError: unknown;
     const nativeBefore = nativeSubmits.length;
     window.addEventListener('error', onError, true);
@@ -768,12 +1147,14 @@ async function fuzz(
             await driver.insert(target, input);
           else await driver.type(target, input);
         }
-        if (el.isConnected) {
-          await driver.press(target, 'Tab');
-          await settle();
+        if (!choice) {
+          if (el.isConnected) {
+            await driver.press(target, 'Tab');
+            await settle();
+          }
+          // Read after leaving the field: an app that reformats on blur rewrites too.
+          dom = el.value;
         }
-        // Read after leaving the field: an app that reformats on blur rewrites too.
-        dom = el.value;
       } catch (error) {
         entryError = error;
       }
@@ -785,26 +1166,35 @@ async function fuzz(
         );
       }
 
-      const schemaDom = await verdict(form, field.name, undefined);
-      const schemaInput = await verdict(form, field.name, input);
+      const verdicts: (Verdict & { guess?: boolean })[] = choice
+        ? await unsetVerdicts(form, choice)
+        : [await verdict(form, field.name, undefined)];
+      const typed = choice ? undefined : await verdict(form, field.name, input);
       // The field itself, and any field the schema's issues name, such as a
       // confirmation field a refinement files its issue under.
       const targets = [
         field,
-        ...(schemaDom.fields ?? [])
-          .map((name) => reached.find((f) => f.name === name))
-          .filter((f): f is Reached => f !== undefined && f !== field),
-      ].map((f) => ({ name: f.name, el: element(form, f) }));
+        ...[...new Set(verdicts.flatMap((v) => v.fields ?? []))].flatMap(
+          (name) =>
+            [...reached, ...choices].filter(
+              (f) => f.name === name && f !== field,
+            ),
+        ),
+      ].map((f) => ({ field: f, marks: marksOf(form, f) }));
       const afterBlur = readUi(form, targets);
+      const inControl = choice ? faces(form, choice).flatMap(lines) : [];
       const sentBefore = options.sent();
       const button = el.isConnected
         ? form.querySelector<HTMLElement>(SUBMIT)
         : null;
       // A disabled submit button is the form refusing: there is nothing to click.
-      const disabled = button?.matches(':disabled') ?? false;
-      if (button && !disabled) {
+      // One that only says so, before a choice is made, is clicked to see.
+      const says = choice !== undefined && button?.ariaDisabled === 'true';
+      const disabled = says || (button?.matches(':disabled') ?? false);
+      if (button && (says || !disabled)) {
         try {
-          await driver.click(SUBMIT);
+          if (says) button.click();
+          else await driver.click(SUBMIT);
         } catch (error) {
           if (form.isConnected && el.isConnected && !errors.length) {
             return skipped(
@@ -826,11 +1216,12 @@ async function fuzz(
       }
       const payload = options.sent();
       const submitted = !Object.is(payload, sentBefore);
-      const afterSubmit = readUi(form, targets);
+      const afterSubmit = readUi(form, targets, verdicts, inControl);
       if (afterSubmit.nativeInvalid && el.isConnected) {
         // Firefox hides its validation bubble only when the field turns valid. Left
         // open over a remounted form, it swallows every later click.
-        await driver.fill(target, String(options.valid[field.name]));
+        if (choice) await setChoice(form, choice);
+        else await driver.fill(target, String(options.valid[field.name]));
         await settle();
       }
       const message = afterSubmit.message ?? afterBlur.message;
@@ -855,30 +1246,44 @@ async function fuzz(
       const sent = submitted
         ? (payload as Record<string, unknown> | undefined)?.[field.name]
         : undefined;
+      const wrong = (v: Verdict) =>
+        submitted && v.ok
+          ? mismatches(
+              payload,
+              contract(v.values, v.value as Record<string, unknown>),
+            )
+          : [];
+      // What the form means by nothing chosen shows in what it sent: that is
+      // what the schema has to answer for. Of a form that sent nothing, every
+      // meaning the schema takes is one it refused.
+      const schemaDom =
+        (submitted
+          ? (verdicts.find((v) => v.ok && !wrong(v).length) ??
+            verdicts.find((v) => !v.ok && same(v.values[field.name], sent)))
+          : undefined) ??
+        verdicts.find((v) => v.ok && !v.guess) ??
+        verdicts[0]!;
+      const schemaInput = typed ?? schemaDom;
+      const { type, group, maxlength, emptyRejected } = choice
+        ? ({ type: 'text', group: 'text', emptyRejected: false } as Reached)
+        : (field as Reached);
       const judgement = classify({
         id: planned.id,
         field: field.name,
-        type: field.type,
-        group: field.group,
+        type,
+        group,
         input,
         dom,
-        maxlength: field.maxlength,
-        emptyRejected: field.emptyRejected,
+        maxlength,
+        emptyRejected,
+        unset: choice?.unset,
+        unmarkable: choice && !targets[0]!.marks.some(canBeMarked),
         suspect: planned.suspect,
         allowed: options.allow?.[field.name] ?? [],
         tag: planned.tag,
         schema: { input: plain(schemaInput), dom: plain(schemaDom) },
         ui,
-        mismatches:
-          submitted && schemaDom.ok
-            ? mismatches(
-                payload,
-                contract(
-                  schemaDom.values,
-                  schemaDom.value as Record<string, unknown>,
-                ),
-              )
-            : [],
+        mismatches: wrong(schemaDom),
         crash,
       });
       return {
@@ -896,25 +1301,29 @@ async function fuzz(
 
     function readUi(
       form: HTMLFormElement,
-      targets: { name: string; el: HTMLInputElement }[],
+      targets: { field: Reached | Choice; marks: Element[] }[],
+      verdicts: Verdict[] = [],
+      stood: string[] = [],
     ) {
-      const shown = targets.filter(
-        (t) => form.isConnected && t.el?.isConnected,
-      );
-      const ariaInvalid = shown.some((t) =>
-        ['true', 'grammar', 'spelling'].includes(
-          t.el.getAttribute('aria-invalid') ?? '',
-        ),
-      );
+      const shown = targets
+        .map((t) => ({ ...t, marks: t.marks.filter((el) => el?.isConnected) }))
+        .filter((t) => form.isConnected && t.marks.length);
+      const ariaInvalid = shown.some((t) => t.marks.some(markedInvalid));
       const nativeInvalid =
-        !form.noValidate && shown.some((t) => !t.el.validity.valid);
+        !form.noValidate &&
+        shown.some((t) =>
+          // A library validates the native control that it hides.
+          'kind' in t.field
+            ? form.querySelector(':invalid') !== null
+            : !(t.marks[0] as HTMLInputElement).validity.valid,
+        );
       const old = (line: string) =>
         baseline.lines.has(line) || baseline.success.has(line);
       // Explicit messages first: linked to a field, or in a live region. They
       // may quote the input ("Unknown name: …") and still be the error.
       const linked = shown.flatMap((t) => {
-        const before = baseline.linked.get(t.name) ?? new Set<string>();
-        return [...linkedLines(t.el)].filter((l) => !before.has(l));
+        const before = baseline.linked.get(t.field.name) ?? new Set<string>();
+        return [...linkedTo(t.marks)].filter((l) => !before.has(l));
       });
       const live = form.isConnected
         ? [...liveLines(form)].filter((line) => !old(line))
@@ -927,13 +1336,43 @@ async function fuzz(
       const fresh = form.isConnected
         ? lines(form).filter((line) => !old(line) && !echo(line))
         : [];
-      const message = linked[0] ?? live[0] ?? fresh[0];
+      const message =
+        linked[0] ?? live[0] ?? (choice ? unlinkedError() : fresh[0]);
       return {
         ariaInvalid,
         nativeInvalid,
         message,
         announced: linked.length > 0 || live.length > 0,
       };
+
+      /**
+       * With nothing chosen, a dropdown shows its placeholder again. That is
+       * new since the baseline too, and no error: what the schema says is one,
+       * or else the first line without what stood in the control and still does.
+       */
+      function unlinkedError(): string | undefined {
+        if (fresh.length < 2) return fresh[0];
+        const issues = verdicts.flatMap((v) => v.issues).filter(Boolean);
+        const own = faces(form, choice!);
+        const placeholder = own.flatMap(lines).filter((l) => stood.includes(l));
+        const outside = new Set(
+          [...form.querySelectorAll('*')]
+            .filter((el) => !own.some((o) => o.contains(el) || el.contains(o)))
+            .flatMap((el) =>
+              el instanceof HTMLElement && visible(el) ? lines(el) : [],
+            ),
+        );
+        // An error may use the same words.
+        const said = (line: string) =>
+          outside.has(line)
+            ? line
+            : placeholder.reduce((rest, text) => rest.replace(text, ''), line);
+        return (
+          fresh.find((line) => issues.some((i) => said(line).includes(i))) ??
+          fresh.find((line) => said(line) === line) ??
+          fresh[0]
+        );
+      }
     }
   }
 
@@ -965,7 +1404,34 @@ async function fuzz(
     };
   }
 
+  /** Says what was only set: nothing may look tested that was not. */
+  function choiceNotes(cases: FormFuzzCase[]): string[] {
+    const names = (tested: boolean) =>
+      choices
+        .map((choice) => choice.name)
+        .filter(
+          (name) =>
+            !unreached.includes(name) &&
+            cases.some(
+              (c) => c.id === `${name}/empty` && c.outcome !== 'skipped',
+            ) === tested,
+        );
+    const [left, rest] = [names(true), names(false)];
+    const of = left.length > 1 ? 'them' : 'it';
+    return [
+      ...(left.length
+        ? [
+            `${left.join(', ')}: set from \`valid\`. The one thing tested of ${of} is the form with nothing chosen there.`,
+          ]
+        : []),
+      ...(rest.length
+        ? [`${rest.join(', ')}: set from \`valid\`, and not tested.`]
+        : []),
+    ];
+  }
+
   function finish(cases: FormFuzzCase[], extra: string[]): FormFuzzReport {
+    if (cases.length) notes.push(...choiceNotes(cases));
     const all = [...problems, ...extra.filter((p) => !problems.includes(p))];
     const findings: FormFuzzFinding[] = cases.flatMap((c) => c.findings);
     const causes = new Map<string, FormFuzzCause>();
