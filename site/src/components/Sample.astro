@@ -7,12 +7,16 @@ interface Props {
   file: string;
   region?: string;
   title?: string;
+  /** Wraps long lines where there is no room, so that a phone shows the end of them too. */
+  wrap?: boolean;
 }
-const { file, region, title } = Astro.props;
+const { file, region, title, wrap } = Astro.props;
 ---
 
 <Code
   code={sample(file, region)}
   lang={file.endsWith('x') ? 'tsx' : 'ts'}
   title={title}
+  wrap={wrap}
+  hangingIndent={2}
 />

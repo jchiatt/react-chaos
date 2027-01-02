@@ -1610,11 +1610,16 @@ describe('when a page has finished', () => {
     );
   });
 
-  /** Shows something else every few milliseconds. */
+  let ticks = 0;
+  /**
+   * Shows something else every few milliseconds. It goes on where the page
+   * before it stopped, as a clock does: one that began again could show just
+   * what the normal page ended with, and then it would count as normal.
+   */
   function Ticker({ shows }: { shows: (n: number) => string }) {
-    const [n, setN] = useState(0);
+    const [n, setN] = useState(() => ++ticks);
     useEffect(() => {
-      const timer = setInterval(() => setN((n) => n + 1), 5);
+      const timer = setInterval(() => setN(++ticks), 5);
       return () => clearInterval(timer);
     }, []);
     return <SteadyState id="ticker">{shows(n)}</SteadyState>;
@@ -1681,7 +1686,8 @@ describe('when a page has finished', () => {
   test('words that never stop changing are a problem that names the part and the way out', async () => {
     const report = await sweep(
       <>
-        <Ticker shows={(n) => ['one', 'two', 'three'][n % 3]!} />
+        {/* Never the same words twice: a look at every third of three would see no change. */}
+        <Ticker shows={(n) => 'on and '.repeat(n)} />
         {page(careful)}
       </>,
       { 'profile is null': sends(null) },

@@ -29,6 +29,7 @@ The dashboard is still mounted, but nothing is in it. Say what is wrong in its p
   file="bad-responses/dashboard-fixed.test.tsx"
   region="fixed"
   title="dashboard.test.tsx"
+  wrap
 />
 
 Now the test passes. A message is all it asks for, so read next what yours says.
@@ -39,7 +40,7 @@ The responses here come from [Mock Service Worker](https://mswjs.io) (MSW). Any 
 
 A test that passes can hide a wrong message. Here a request for orders fails, and the page treats that like an empty list:
 
-<Sample file="bad-responses/words.test.tsx" region="orders" />
+<Sample file="bad-responses/words.test.tsx" region="orders" wrap />
 
 Nothing is blank, so the test passes. But people with ten orders read that they have none.
 
@@ -55,11 +56,12 @@ Run the test once on your machine. Vitest or Jest writes into your file what peo
   file="bad-responses/words.test.tsx"
   region="line"
   title="page.test.tsx"
+  wrap
 />
 
 This page has three mistakes, and every part of it has content. The failed request looks like an empty list. A missing name became `undefined`. And when the picks fail, they vanish and nobody is told.
 
-Mend what is wrong and run the test again. It fails, because the words have changed. Run it with `-u` to write the new ones: `npx vitest run -u`, or `npx jest -u`. Then commit the lines with the test. Whoever reviews a change to a message sees it there, and a message that changes by accident fails the test. It needs react-chaos 2.7 or newer.
+Mend what is wrong and run the test again. It fails, because the words have changed. Write the new ones with `npx vitest run path/to/page.test.tsx -u`, or `npx jest path/to/page.test.tsx -u`. That takes every snapshot in the files that it runs, so look at the diff. Then commit the lines with the test. Whoever reviews a change to a message sees it there, and a message that changes by accident fails the test. It needs react-chaos 2.7 or newer.
 
 How to read it:
 
@@ -137,11 +139,11 @@ These run in our own tests with React Query 5.109, SWR 2.5, Apollo Client 4.3 an
 
 Some parts are meant to go. When this request fails, the component throws, and an error boundary shows a message in place of the part:
 
-<Sample file="bad-responses/fallback.test.tsx" region="page" />
+<Sample file="bad-responses/fallback.test.tsx" region="page" wrap />
 
 The test cannot see whether something stands where a part was. So say it, for the responses where it is right:
 
-<Sample file="bad-responses/fallback.test.tsx" region="responses" />
+<Sample file="bad-responses/fallback.test.tsx" region="responses" wrap />
 
 The same goes for a `<Suspense>` around a part. While a response does not come, its fallback is there and the part is not.
 

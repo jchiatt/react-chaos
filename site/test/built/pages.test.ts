@@ -255,6 +255,23 @@ test('a phone shows every line on the page of 2.7 to its end', async () => {
   await close();
 });
 
+test('a phone shows what people read to its end in the code of the guide', async () => {
+  const { page, close } = await open('/docs/bad-responses', {
+    viewport: { width: 360, height: 800 },
+  });
+  const spills = await page
+    .locator('.expressive-code pre')
+    .evaluateAll((all) =>
+      all
+        .filter((box) =>
+          /no orders yet|could not load|not available/.test(box.textContent!),
+        )
+        .map((box) => box.scrollWidth - box.clientWidth),
+    );
+  expect(spills).toEqual([0, 0, 0, 0, 0]);
+  await close();
+});
+
 test('an address that is not here', async () => {
   const { page, status, close } = await open('/no/such/page');
   expect(status).toBe(404);
