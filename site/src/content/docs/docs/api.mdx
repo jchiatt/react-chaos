@@ -187,7 +187,7 @@ Plays a journey in a tab that was open during a deploy, and resolves to a report
 | `recover` | What a person presses if `ready` does not come, such as the app's own "Reload" button. It runs as soon as the page is at rest, unless the page has loaded again by then.       |
 | `missing` | What your host answers for a file that is gone: `['404']`, or `['page']` for 200 with the app's page. Both by default.                                                         |
 | `screen`  | `true` keeps the text that came onto the screen after the action in the report, such as an error. It can be private, and reports end up in logs, so it is left out by default. |
-| `timeout` | How long to wait for `ready`, in milliseconds. Default 5000. The whole run stops after five times this.                                                                        |
+| `timeout` | How long to wait for `ready`, in milliseconds. Default 5000. The whole run stops waiting after five times this, and the test needs 5 seconds more for the report.              |
 
 All of them are called with the page, and `open`, `action` and `recover` may be async. `open` runs once for each journey, which is up to four times. `action` runs up to seven times, as it is done again after a reload.
 

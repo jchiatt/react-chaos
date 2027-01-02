@@ -130,7 +130,8 @@ These are problems, and a report with a problem is never `ok`:
 A row is `unreached` when
 
 - the old tab asked for none of the files that the action loads,
-- `ready` came without them and without a reload, or
+- `ready` came without them and without a reload,
+- there was no time left, such as in the last row when a picture never comes, so that the page never ends loading, or
 - the tab fetched the next page as HTML by script, as Astro's `<ClientRouter>` does, and that page names a missing file. The page of a new version names files of its own, and then all is well. One build cannot show that.
 
 The second one is often an error screen. React Router's shows the name of the missing file in a heading, so `getByRole('heading', { name: 'Reports' })` also finds `/assets/Reports-B1x.js`. Use `exact: true`.
@@ -143,6 +144,7 @@ The second one is often an error screen. React Router's shows the name of the mi
 
 ### When it can say OK and be wrong
 
+- **The pauses of a reload loop are longer than `timeout`**, such as on a server that is very slow with its data. Then the page looks like one that has stopped. Give a longer `timeout`.
 - **Only some files are gone.** Here every file is gone that the tab has not loaded. Most deploys change a few, and an app may handle one missing file in another way than all of them.
 - **`ready` is there without working**, such as the frame of a dialog with nothing in it. Name what people came for.
 - **Something typed is not in `keep`.** With `() => []`, the report ends with a line that nobody looked.
@@ -162,6 +164,6 @@ After `open`, every script and stylesheet of the page's own origin that the tab 
 
 First it plays the journey without a deploy, to see that `ready` comes and which files the action loads. Then it plays it once for each row. If the page loads again, it waits until the page is at rest and does the action again, as a person would, unless `ready` comes by itself.
 
-It waits up to `timeout` for `ready`, 5 seconds unless you change it, and stops after five times that, `open` included. So a broken app has its report before Playwright ends the test, which is after 30 seconds. An app that is fine takes about 10 seconds. If you need a longer `timeout`, give the test more time too, with `test.setTimeout`.
+It waits up to `timeout` for `ready`, 5 seconds unless you change it, and stops waiting after five times that, `open` included. Then it still needs a moment for the report. So a broken app has its report before Playwright ends the test, which is after 30 seconds. An app that is fine takes about 10 seconds. If you change `timeout` or the time of the test, give the test at least 5 seconds more than five times `timeout`, with `test.setTimeout`. With less, Playwright can end the test before you see the report.
 
 **Next.js** asks for the data of a page with a header called `RSC`. In an old tab, that request gets a page of HTML, and Next loads the whole page. It does the same when two real builds take each other's place. We compare the two with the newest Next.js before each release.
