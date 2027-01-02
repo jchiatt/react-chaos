@@ -1,0 +1,16 @@
+Blast radius: 0 of 5 faults contained, 0 violated, 5 escaped, 0 unreached. NOT OK
+
+fault \ region  menu  search  loans  events  footer
+menu            ○     ✗       ✗      ✗       ✗       ✗ escaped every boundary
+search          ✗     ○       ✗      ✗       ✗       ✗ escaped every boundary
+loans           ✗     ✗       ○      ✗       ✗       ✗ escaped every boundary
+events          ✗     ✗       ✗      ○       ✗       ✗ escaped every boundary
+footer          ✗     ✗       ✗      ✗       ○       ✗ escaped every boundary
+
+● up   ○ down, allowed   ✗ hypothesis broken   · not reached
+
+Violations:
+  ✗ the whole page (escaped), when any of these crashes: menu, search, loans, events, footer
+    No error boundary caught it, so the whole page went down.
+    Put one around each part that can fail alone, and one around parts that are no use apart: https://reactchaos.dev/docs/error-boundaries
+    replay: ?chaos-fault=menu  ?chaos-fault=search  ?chaos-fault=loans  ?chaos-fault=events  ?chaos-fault=footer

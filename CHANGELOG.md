@@ -1,5 +1,76 @@
 # Changelog
 
+## 2.7.0
+
+A test of bad responses can now show you what people read when a request fails. ([#112](https://github.com/jchiatt/react-chaos/issues/112)) The printed reports of a blast radius and of bad responses say each cause once, with everything that it covers and what to do about it. ([#111](https://github.com/jchiatt/react-chaos/issues/111)) And a test that holds the date still no longer hangs.
+
+### Read what people read under a bad response
+
+When a request for orders fails, many pages say "You have no orders yet". Nothing is blank, so `runBadResponses` counts it as `held` and the test passes. But the message is not true, and no test says so.
+
+Add one line to the test that you have, with `formatWords` from `react-chaos/experiment`:
+
+```ts
+expect(formatWords(report)).toMatchInlineSnapshot();
+```
+
+The first run writes the words into your test file:
+
+```ts
+expect(formatWords(report)).toMatchInlineSnapshot(`
+  "
+  orders fail
+    orders: "Your orders / You have no orders yet."
+
+  name is missing
+    greeting: "Hello, undefined"
+
+  picks fail
+    the rest of the page: nothing new, but this is gone: "Picked for you: Rug"
+  "
+`);
+```
+
+Only what differs from the normal page is there. You read it once, and so does whoever reviews the change. From then on, a changed message fails the test. What stands outside the marked parts counts too, such as a fallback or a toast. [The guide](https://reactchaos.dev/docs/bad-responses#read-what-people-read) explains the lines.
+
+It judges nothing: every report is `ok` or not as before.
+
+Words that change each time, such as a date, need a fixed value in the test. For the date, `vi.setSystemTime` works now: see below.
+
+### A page with no error boundary has one thing wrong, not thirty
+
+Most apps start with no error boundary. On a page with six marked parts, `formatBlastRadius` printed 30 violations in 60 lines, one for each part that each crash took down. Nothing said the one fact behind them. Now it does:
+
+```text
+Violations:
+  ✗ the whole page (escaped), when any of these crashes: menu, search, loans, events, rooms, footer
+    No error boundary caught it, so the whole page went down.
+    Put one around each part that can fail alone, and one around parts that are no use apart: https://reactchaos.dev/docs/error-boundaries
+    replay: ?chaos-fault=menu  ?chaos-fault=search  ?chaos-fault=loans  ?chaos-fault=events  ?chaos-fault=rooms  ?chaos-fault=footer
+```
+
+Parts that fall together, whichever of them crashes, are one entry too. They often share one boundary. But an app can also remove or disable them itself. The report cannot tell which, so it says what to do in either case. The guide has [the way from no boundary to a test that passes](https://reactchaos.dev/docs/blast-radius#a-page-with-no-boundary-yet).
+
+### One failed request that takes four parts away is one finding
+
+`formatBadResponses` printed the same advice for each part. Now it names the parts together and gives the advice once. If they are gone, it adds what to do when only one of them failed and took the others along.
+
+### A test that holds the date still no longer hangs
+
+After `vi.setSystemTime('2027-01-02')`, a page that you render in the test shows the same date in every run. But `runBlastRadius`, `runRecovery` and `runBadResponses` read the date to know how long they had waited, so they waited until the test ran out of time. Now they finish, and report the same as on any other day. They also do so in Jest, where `jest.useFakeTimers` can hold the date still and leave `setTimeout` real.
+
+`runOldTab` no longer hangs in such a test either. Its pages are in a browser of their own, and still show the real date.
+
+### Upgrading
+
+`npm install react-chaos@latest`. Nothing in your code has to change, and every report is `ok` or not as before. The report objects, with `violations`, `findings` and their messages, are the same, and so are the printed tables. If you keep the printed text in a snapshot, it changes in these cases:
+
+- **`formatBlastRadius`, crashes that nothing caught:** always. They are now one entry, `the whole page (escaped)`, also when there is only one and when no other part fell with it. Before, there was an entry for each part that fell, or none if none did.
+- **`formatBlastRadius`, other crashes:** when one crash broke the hypotheses of two or more parts in the same way, or two or more crashes did it to the same part. In the same way means that the parts fell (`spread`), stayed without what they require (`half-alive`), or did not come back in a report of `runRecovery` (`stuck`).
+- **`formatBadResponses`:** when one response broke two or more parts in the same way.
+
+Every other violation or finding prints as before, and so do two parts in one boundary that take each other down. An entry for several crashes has all their replay links in one line.
+
 ## 2.6.1
 
 Two fixes for `runOldTab`. It could say `no reload loop. OK` of an app that reloads for ever, when a picture of the page was slow. And on a machine with too much to do, it could give up on a field too soon.

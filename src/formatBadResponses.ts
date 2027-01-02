@@ -1,4 +1,8 @@
-import type { BadResponsesReport, BadResponsesRow } from './badResponses';
+import type {
+  BadResponsesFinding,
+  BadResponsesReport,
+  BadResponsesRow,
+} from './badResponses';
 
 const OUTCOME: Record<BadResponsesRow['outcome'], string> = {
   held: '✓ held',
@@ -31,6 +35,14 @@ function mark(row: BadResponsesRow, region: string): string {
     row.outcome !== 'escaped' &&
     !row.findings.some((finding) => finding.region === region);
   return allowed ? '○' : '✗';
+}
+
+/** Findings that are told once. */
+interface Found {
+  regions: (string | null)[];
+  kind: BadResponsesFinding['kind'];
+  message: string;
+  when: string[];
 }
 
 /**
@@ -76,21 +88,40 @@ export function formatBadResponses(report: BadResponsesReport): string {
   }
 
   if (report.findings.length) {
-    // What broke the same way under several responses has one cause: say it once.
-    const found = new Map<
-      string,
-      { what: string; message: string; when: string[] }
-    >();
+    // Parts that one response broke the same way are told together.
+    const found = new Map<string, Found>();
     for (const { response, region, kind, message } of report.findings) {
-      const what = `${region ?? 'the whole page'} (${kind})`;
-      const key = `${what} ${message}`;
+      const name = `"${region}" `;
+      const own = region !== null && message.startsWith(name);
+      const what = own ? message.slice(name.length) : message;
+      const key = JSON.stringify([response, kind, what, own || region]);
       const same = found.get(key);
-      if (same) same.when.push(response);
-      else found.set(key, { what, message, when: [response] });
+      if (same) {
+        same.regions.push(region);
+        same.message = `Each ${what}`;
+      } else {
+        found.set(key, { regions: [region], kind, message, when: [response] });
+      }
+    }
+    // What broke the same way under several responses has one cause: say it once.
+    const told = new Map<string, Found>();
+    for (const finding of found.values()) {
+      const { regions, kind, message, when } = finding;
+      const key = JSON.stringify([regions, kind, message]);
+      const same = told.get(key);
+      if (same) same.when.push(...when);
+      else told.set(key, finding);
     }
     lines.push('', 'Findings:');
-    for (const { what, message, when } of found.values()) {
-      lines.push(`  ✗ ${what}, when: ${when.join(', ')}`, `    ${message}`);
+    for (const { regions, kind, message, when } of told.values()) {
+      const shared =
+        kind === 'gone' && regions.length > 1
+          ? ' If one of them failed and the others went with it, give it an error boundary of its own.'
+          : '';
+      lines.push(
+        `  ✗ ${regions.map((id) => id ?? 'the whole page').join(', ')} (${kind}), when: ${when.join(', ')}`,
+        `    ${message}${shared}`,
+      );
     }
   }
   return lines.join('\n');

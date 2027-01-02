@@ -708,7 +708,7 @@ describe('runBlastRadius', () => {
 });
 
 describe('formatBlastRadius', () => {
-  test('prints the matrix and each violation with its replay', async () => {
+  test('prints the matrix and what broke with its replay', async () => {
     const report = await sweep(
       // An app-level boundary: a header crash blanks the page without escaping.
       <ErrorBoundary fallback={null}>
@@ -727,9 +727,9 @@ describe('formatBlastRadius', () => {
         '● up   ○ down, allowed   ✗ hypothesis broken   · not reached',
         '',
         'Violations:',
-        '  ✗ header → recommendations (spread): "recommendations" went down although "header" is outside it.',
-        '    replay: ?chaos-fault=header',
-        '  ✗ header → checkout (spread): "checkout" went down although "header" is outside it.',
+        '  ✗ recommendations, checkout (spread), when this crashes: header',
+        '    All of these parts went down, although "header" is outside them.',
+        '    If one error boundary holds what crashed and all of these, give each part its own. If your app removes or disables them together, change that. Parts that are no use apart can say so with requires.',
         '    replay: ?chaos-fault=header',
       ].join('\n'),
     );

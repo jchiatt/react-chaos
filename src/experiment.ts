@@ -26,3 +26,4 @@ export {
   type ServeResponse,
 } from './badResponses';
 export { formatBadResponses } from './formatBadResponses';
+export { formatWords } from './formatWords';

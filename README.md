@@ -146,6 +146,8 @@ Findings:
 
 You choose the responses, with [Mock Service Worker](https://mswjs.io) or any stub of your own. React Chaos does not touch `fetch`.
 
+A failed request can also leave a page that says "You have no orders yet". That is content, so the test passes. From 2.7 on, `expect(formatWords(report)).toMatchInlineSnapshot()` writes into your test [what people read](https://reactchaos.dev/docs/bad-responses#read-what-people-read) under each bad response, for you to judge.
+
 Guide: [Bad responses](https://reactchaos.dev/docs/bad-responses).
 
 ## Finding layout breakage: the Disaster Gallery

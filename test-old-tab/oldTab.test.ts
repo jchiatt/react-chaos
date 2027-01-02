@@ -202,6 +202,23 @@ describe.each([
     );
   });
 
+  test('a test that holds the date still gets its report', async ({ run }) => {
+    vi.setSystemTime('2027-01-02');
+    try {
+      const { report } = await run(browser, {
+        open: visit('guard', { draft: 'yes' }),
+        ...invite,
+      });
+      expect(outcomes(report)).toEqual([
+        '404 held',
+        'page held',
+        'old page held',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('a reload that loses the draft is broken', async ({ run }) => {
     const { report, text } = await run(browser, {
       open: visit('vite'),

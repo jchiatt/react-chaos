@@ -138,6 +138,8 @@ const LOOP = 4;
 /** What a page has to have before its `load` event, by Playwright's names. */
 const PARTS = ['document', 'stylesheet', 'script', 'image', 'font', 'media'];
 
+/** Not `Date.now()`, which stands still in a test that holds the date. */
+const clock = () => performance.now();
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const firstLine = (error: unknown) =>
   String((error as Error)?.message ?? error)
@@ -213,7 +215,7 @@ export async function runOldTab<Page extends OldTabPage>(
     throw new Error(
       `react-chaos/old-tab: \`missing\` takes '404', 'page' or both`,
     );
-  const end = Date.now() + 5 * (options.timeout ?? 5000);
+  const end = clock() + 5 * (options.timeout ?? 5000);
   const usual = await play(browser, options, end);
   const { files, elsewhere, kept, problems } = usual;
   const report: OldTabReport = {
@@ -316,7 +318,7 @@ async function play<Page extends OldTabPage>(
         const sniff = response.headers()['x-content-type-options'];
         nosniff = sniff ? { 'x-content-type-options': sniff } : {};
         reloads++;
-        loadedAt = Date.now();
+        loadedAt = clock();
         // What the page before it asked for is over. This one has only begun.
         busy.clear();
         busy.add(request);
@@ -343,7 +345,7 @@ async function play<Page extends OldTabPage>(
     opening.catch(() => {}); // It may fail when its page is closed at the end.
     const opened =
       (await within(
-        end - Date.now(),
+        end - clock(),
         opening.then(() => true),
         false,
       )) && unopened === undefined;
@@ -351,7 +353,7 @@ async function play<Page extends OldTabPage>(
     const ready = options.ready(page);
     const keep = [options.keep(page)].flat() as OldTabLocator[];
     // `open` has filled them, so only a slow machine makes this take long.
-    const patient = () => Math.max(1000, Math.min(timeout, end - Date.now()));
+    const patient = () => Math.max(1000, Math.min(timeout, end - clock()));
     const before = opened
       ? await Promise.all(keep.map((field) => read(field, patient())))
       : [];
@@ -470,13 +472,13 @@ async function play<Page extends OldTabPage>(
         .then(
           () => {
             turn.done = true;
-            started = Date.now();
+            started = clock();
           },
           (error) => (turn.failed = firstLine(error)),
         );
       return turn;
     };
-    let started = Date.now();
+    let started = clock();
     let turn = act(action);
     let rescue: typeof turn | undefined;
     let unseen = '';
@@ -492,7 +494,7 @@ async function play<Page extends OldTabPage>(
         }),
         false,
       );
-      const now = Date.now();
+      const now = clock();
       if (seen !== reloads) since = undefined;
       seen = reloads;
       since = visible ? (since ?? now) : undefined;
@@ -547,7 +549,7 @@ async function play<Page extends OldTabPage>(
     );
 
     // A draft may be put back a moment after the page.
-    const patience = Math.min(end, Date.now() + (deploy?.old ? 0 : 1000));
+    const patience = Math.min(end, clock() + (deploy?.old ? 0 : 1000));
     const readAll = () =>
       Promise.all(
         keep.map(async (field) => {
@@ -560,7 +562,7 @@ async function play<Page extends OldTabPage>(
         }),
       );
     let after = await readAll();
-    while (after.some((v, i) => v !== before[i]) && Date.now() < patience) {
+    while (after.some((v, i) => v !== before[i]) && clock() < patience) {
       await sleep(50);
       after = await readAll();
     }

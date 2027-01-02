@@ -151,14 +151,16 @@ function* between({ start, end }: Marks): Generator<Node> {
 }
 
 /**
- * What there is to see between two marks. `page` holds the app, and what is
- * around the app does not count. So if the app was mounted in something
- * invisible, which all of it inherits, `visibility` tells nothing.
+ * `page` holds the app, and what is around the app does not count. So if the
+ * app was mounted in something invisible, which all of it inherits,
+ * `visibility` tells nothing.
  */
+const seesIn = (page: Marks): Sees =>
+  isInvisibleBeside(page.start) ? () => true : (style) => !isInvisible(style);
+
+/** What there is to see between two marks. */
 export function contentBetween(marks: Marks, page: Marks = marks): Content {
-  const sees: Sees = isInvisibleBeside(page.start)
-    ? () => true
-    : (style) => !isInvisible(style);
+  const sees = seesIn(page);
   const around = elementAround(marks.start);
   return most(between(marks), !around || sees(styleOf(around)), sees);
 }
@@ -227,4 +229,151 @@ export function lookBetween(
   };
   read(between(marks));
   return parts.join(' ');
+}
+
+/** Elements that begin and end a line, whatever a style sheet makes of them. */
+const LINES = new Set(
+  (
+    'address article aside blockquote br caption dd details dialog div dl dt ' +
+    'fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr ' +
+    'legend li main menu nav ol optgroup p pre search section summary table ' +
+    'tbody tfoot thead tr ul'
+  ).split(' '),
+);
+
+/** Elements whose content only shows where the element itself does not work. */
+const INSTEAD = new Set(
+  'audio canvas iframe meter object progress video'.split(' '),
+);
+
+/** Fields in which nobody reads a value: a tick, a slider, dots for a password. */
+const WORDLESS = new Set(
+  'checkbox color file hidden image password radio range'.split(' '),
+);
+
+/**
+ * Characters that nobody sees and that only get in the way in a test file:
+ * soft hyphens, zero-width spaces, and marks for the direction of text. Those
+ * that join letters or emoji stay.
+ */
+const UNSEEN =
+  /[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+
+/** What an image or a field says by itself. What is in any other is read. */
+function ownWords(element: Element, name: string): string | undefined {
+  if (name === 'img' || element.getAttribute('role') === 'img') {
+    const label =
+      element.getAttribute('alt') || element.getAttribute('aria-label');
+    if (label) return `[image: ${label}]`;
+    return name === 'img' ? '' : undefined;
+  }
+  if (name === 'input') {
+    const { type, value, placeholder } = element as HTMLInputElement;
+    if (type === 'password') return value ? '' : placeholder;
+    return WORDLESS.has(type) ? '' : value || placeholder;
+  }
+  if (name === 'textarea') {
+    const { value, placeholder } = element as HTMLTextAreaElement;
+    return value || placeholder;
+  }
+  if (name === 'select') {
+    const { selectedOptions } = element as HTMLSelectElement;
+    return [...selectedOptions].map(({ text }) => text).join(', ');
+  }
+  return INSTEAD.has(name) ? '' : undefined;
+}
+
+/**
+ * The words in `nodes`, as a person reads them: one line for each block, in the
+ * order of the page. It goes by the names of the elements, so that it reads the
+ * same with and without style sheets. What lies between two nodes of `inner` is
+ * left out, and so is the text of a node in `old`.
+ */
+function wordsIn(
+  nodes: Iterable<Node>,
+  seen: boolean,
+  sees: Sees,
+  inner: ReadonlyMap<Node, Node>,
+  old?: ReadonlySet<Node>,
+): string {
+  let said = '';
+  const read = (nodes: Iterable<Node>, seen: boolean) => {
+    let until: Node | undefined;
+    let afterElement = false;
+    for (const node of nodes) {
+      if (until) {
+        if (node === until) until = undefined;
+        continue;
+      }
+      until = inner.get(node);
+      if (until) said += '\n';
+      else if (isText(node)) {
+        if (seen && !old?.has(node)) {
+          said += (node.nodeValue ?? '').replace(/\s+/g, ' ');
+        }
+        afterElement = false;
+      } else if (isElement(node) && !SILENT.has(node.localName)) {
+        const style = styleOf(node);
+        if (isHidden(node, style)) continue;
+        const name = node.localName;
+        // Two elements side by side are seldom one word.
+        const edge = LINES.has(name) ? '\n' : afterElement ? ' ' : '';
+        afterElement = true;
+        said += edge;
+        const visible = sees(style);
+        const own = ownWords(node, name);
+        if (own !== undefined) {
+          if (visible && !old?.has(node)) said += own.replace(/\s+/g, ' ');
+        } else if (name === 'details' && !node.hasAttribute('open')) {
+          const summary = [...node.children].find(
+            ({ localName }) => localName === 'summary',
+          );
+          read(summary ? [summary] : [], visible);
+        } else {
+          if (node.shadowRoot) read(node.shadowRoot.childNodes, visible);
+          read(node.childNodes, visible);
+        }
+        if (edge === '\n') said += edge;
+      }
+    }
+  };
+  read(nodes, seen);
+  return said
+    .split('\n')
+    .map((line) => line.replace(UNSEEN, '').replace(/\s+/g, ' ').trim())
+    .filter((line) => VISIBLE_TEXT.test(line))
+    .join('\n');
+}
+
+/**
+ * The words between two marks, without those of the regions inside: `inner`
+ * leads from the start of each region to its end.
+ */
+export function wordsBetween(
+  marks: Marks,
+  page: Marks,
+  inner: ReadonlyMap<Node, Node>,
+): string {
+  const sees = seesIn(page);
+  const around = elementAround(marks.start);
+  return wordsIn(between(marks), !around || sees(styleOf(around)), sees, inner);
+}
+
+/**
+ * The words on the rest of the document, where a portal puts a dialog or a
+ * toast. What stood there before the app was mounted, `old`, is not the app's.
+ */
+export function wordsElsewhere(
+  page: Marks,
+  inner: ReadonlyMap<Node, Node>,
+  old: ReadonlySet<Node>,
+): string {
+  const { body } = page.start.ownerDocument;
+  return wordsIn(
+    body.childNodes,
+    !isInvisible(styleOf(body)),
+    (style) => !isInvisible(style),
+    new Map([...inner, [page.start, page.end]]),
+    old,
+  );
 }

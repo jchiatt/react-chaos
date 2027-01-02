@@ -7,7 +7,7 @@ import { Mark } from '../../../components/Mark';
 import Output from '../../../components/Output.astro';
 import Sample from '../../../components/Sample.astro';
 
-You have error boundaries. A crash in one part of the page still takes other parts with it, or leaves a half that is no use alone, and you find out from your users. `runBlastRadius` breaks each part in turn, in an ordinary test, and tells you which boundary is in the wrong place.
+You have error boundaries. A crash in one part of the page still takes other parts with it, or leaves a half that is no use alone, and you find out from your users. `runBlastRadius` breaks each part in turn, in an ordinary test, and tells you which boundary is in the wrong place. If you have none yet, it [starts with that](#a-page-with-no-boundary-yet).
 
 ```sh
 npm install --save-dev react-chaos react-error-boundary vitest jsdom @testing-library/react
@@ -41,6 +41,46 @@ The sweep needs to know two things about a page.
 
 Then give `runBlastRadius` the page and a way to mount it. It finds every site and region on the page, so there is no list to keep. `react-chaos/experiment` is a separate import, so only your tests load it.
 
+## A page with no boundary yet
+
+Most apps start here. Every part of this page is marked, and nothing catches a crash:
+
+<Sample file="blast-radius/first-run.test.tsx" region="page" />
+
+Run the same test on it, and every crash takes the whole page:
+
+<Output
+  file="samples/first-run.txt"
+  to="Violations:"
+  label="Blast radius with no error boundary"
+/>
+
+<Output
+  file="samples/first-run.txt"
+  from="Violations:"
+  label="What is wrong with no error boundary"
+  wrap
+/>
+
+Under the table is one entry, so one thing is wrong, and it covers all five crashes. A first step is one boundary around the content:
+
+<Sample file="blast-radius/first-boundary.test.tsx" region="boundary" />
+
+Now two things are wrong:
+
+<Output
+  file="samples/first-boundary.txt"
+  from="Violations:"
+  label="What is wrong with one boundary around the content"
+  wrap
+/>
+
+The menu and the footer are still outside every boundary. And the three parts inside fall together, whichever of them crashes. These five can each do without the others, so each gets a boundary of its own:
+
+<Sample file="blast-radius/first-run-fixed.test.tsx" region="fixed" />
+
+Now the test passes. Parts that are no use apart, such as a card field and its Pay button, [share one](/docs/error-boundaries).
+
 ## Read the report
 
 Each row is one crash. Each column is one part of the page.
@@ -61,11 +101,13 @@ This is a [small shop](/examples/storefront) with two boundaries in the wrong pl
 - **`half-alive`** means a part stayed up although something it requires went down. The Pay button outlived the card field. Move the boundary up, around both.
 - **`stuck`** means a part is not up again after the crash was over. You see it only when you [check the way back](#check-the-way-back).
 
+An entry under the table can cover several crashes and parts. It then names them all, and says what happened and what to do. Crashes that nothing caught are one entry, `escaped`. Parts that all fall together are one too. They may share a boundary, or your app may remove or disable them itself: the report cannot tell which. Versions before 2.7 print an entry for each part that each crash took down, and `report.violations` still has them one by one.
+
 A row ends in one of four outcomes: `contained`, `violated`, `escaped` when no boundary caught the error and the whole app went down, or `unreached`. Only a report where every row is `contained` is `ok`. When you check the way back, each row also says `nothing stuck`, `stuck` or `way back not checked`, or names the parts it could not check, as in `way back of "card" not checked`. And <Mark kind="down" label="the circle" /> is left only where it was not checked.
 
 ## Replay one crash
 
-Each finding ends in a link such as `?chaos-fault=card-input`. [Read it in your app](/docs/turning-chaos-on#break-one-part-and-nothing-else), and that part alone crashes in front of you, every time. It crashes as the page loads, where the sweep crashes it once the page is on the screen. Boundaries catch both the same way.
+Each entry ends in a link such as `?chaos-fault=card-input`. If it covers several crashes, it has a link for each. [Read it in your app](/docs/turning-chaos-on#break-one-part-and-nothing-else), and that part alone crashes in front of you, every time. It crashes as the page loads, where the sweep crashes it once the page is on the screen. Boundaries catch both the same way.
 
 The part goes on failing for as long as the link is open. So "Try again" crashes again there, even on a page where it works.
 
